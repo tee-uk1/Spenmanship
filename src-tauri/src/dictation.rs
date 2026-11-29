@@ -276,7 +276,8 @@ fn process_command(app: &AppHandle) -> anyhow::Result<Option<DictationResult>> {
         style: "command",
         total_ms: t0.elapsed().as_millis() as u64,
     };
-    log::info!("command \"{instruction}\" on {} chars: AI {} ms, total {} ms", selection.len(), ai_ms, result.total_ms);
+    // Never log what was said or selected: the log file isn't private like History.
+    log::info!("command on {} chars: AI {} ms, total {} ms", selection.len(), ai_ms, result.total_ms);
     save_to_history(&state, &heard.settings, &result);
     Ok(Some(result))
 }
@@ -401,6 +402,7 @@ pub fn load_engine(app: &AppHandle) {
     let english_only = info.english_only;
     let kind = info.engine.clone();
     std::thread::spawn(move || {
+        log::info!("loading {name}");
         let t = Instant::now();
         let loaded: anyhow::Result<Arc<dyn SpeechEngine>> = match kind.as_str() {
             "parakeet" => ParakeetEngine::load(&path).map(|e| Arc::new(e) as Arc<dyn SpeechEngine>),
@@ -446,6 +448,7 @@ pub fn load_llm(app: &AppHandle) {
     let app = app.clone();
     let name = info.name.clone();
     std::thread::spawn(move || {
+        log::info!("loading {name}");
         let t = Instant::now();
         match LlamaEngine::load(&path) {
             Ok(engine) => {

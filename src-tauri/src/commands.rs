@@ -57,13 +57,15 @@ fn err(e: anyhow::Error) -> String {
 
 #[tauri::command]
 pub fn get_overview(state: State<'_, AppState>) -> Overview {
+    let microphones = audio::list_input_devices();
+    log::debug!("found {} microphones", microphones.len());
     Overview {
         settings: state.settings.read().clone(),
         hardware: state.hardware.clone(),
         models: model_entries(&state),
         engine: state.engine_status.read().clone(),
         llm: state.llm_status.read().clone(),
-        microphones: audio::list_input_devices(),
+        microphones,
         models_dir: state.models_dir.display().to_string(),
         hotkey_error: state.hotkey_error.read().clone(),
     }
