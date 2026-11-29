@@ -103,3 +103,11 @@ Spenmanship is a dictation app. To try it: open Notepad, hold Ctrl+Shift+Space, 
 
 - **1:1 box art:** `docs/store-screenshots/box-art-1080.png` (1080×1080). Rebuild it from `packaging/store/box-art.svg` with `scripts/render-box-art.ps1`.
 - 2:3 poster art: not needed (mainly for games and Xbox).
+
+## Screenshot order and captions (files in docs/store-screenshots)
+
+1. `history.png`: Speak naturally and Spenmanship writes it properly, even laying out your emails.
+2. `styles-apps.png`: Casual in chat apps, formal in email. Choose the style for each app.
+3. `dictionary.png`: Teach it names, places and jargon, and it spells them your way every time.
+4. `styles.png`: Four writing styles, from a light tidy-up to exactly your words.
+5. `settings.png`: Hold a key to dictate, or select text and say how to rewrite it.
