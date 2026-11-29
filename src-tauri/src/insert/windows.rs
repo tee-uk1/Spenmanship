@@ -79,8 +79,10 @@ pub fn paste(text: &str) -> Result<()> {
     let saved = save(&mut cb);
 
     let windows_text = text.replace("\r\n", "\n").replace('\n', "\r\n");
-    // Keep dictated text out of Windows clipboard history (Win+V) and cloud sync.
+    // Keep dictated text out of Windows clipboard history (Win+V), cloud sync,
+    // and clipboard manager apps (which honour the "monitoring" flag).
     cb.set()
+        .exclude_from_monitoring()
         .exclude_from_history()
         .exclude_from_cloud()
         .text(windows_text)
@@ -131,7 +133,9 @@ fn save(cb: &mut Clipboard) -> Saved {
 
 fn restore(cb: &mut Clipboard, saved: Saved) {
     let result = match saved {
-        Saved::Text(t) => cb.set().exclude_from_history().text(t),
+        // The user's own text is already in their history and clipboard
+        // manager; don't add it a second time.
+        Saved::Text(t) => cb.set().exclude_from_monitoring().exclude_from_history().text(t),
         Saved::Image(img) => cb.set_image(img),
         Saved::Nothing => cb.clear(),
     };
