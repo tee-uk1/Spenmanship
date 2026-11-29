@@ -1,0 +1,108 @@
+# Builds an MSIX package of Spenmanship.
+#
+#   scripts\build-msix.ps1              Test package for your own PC, signed with a local test certificate.
+#   scripts\build-msix.ps1 -Store       Unsigned package for uploading to the Microsoft Store
+#                                       (the Store signs it). Needs the "store" values in
+#                                       packaging\msix\identity.json.
+#   -SkipBuild                          Reuse the existing release build instead of rebuilding.
+#
+# Output goes to src-tauri\target\msix\.
+
+param(
+    [switch]$Store,
+    [switch]$SkipBuild
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$out = Join-Path $root 'src-tauri\target\msix'
+$stage = Join-Path $out 'stage'
+
+# --- Windows SDK tools ---------------------------------------------------------
+$sdkBin = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Directory -Filter '10.*' -ErrorAction SilentlyContinue |
+    Where-Object { Test-Path (Join-Path $_.FullName 'x64\makeappx.exe') } |
+    Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+if (-not $sdkBin) { throw 'makeappx.exe not found. Install the Windows 10/11 SDK (it comes with the Visual Studio C++ Build Tools).' }
+$makeappx = Join-Path $sdkBin.FullName 'x64\makeappx.exe'
+$signtool = Join-Path $sdkBin.FullName 'x64\signtool.exe'
+
+# --- Version and identity --------------------------------------------------------
+$conf = Get-Content (Join-Path $root 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json
+$semver = $conf.version -replace '[-+].*$', ''
+$parts = $semver.Split('.')
+if ($parts.Count -ne 3) { throw "Unexpected version '$($conf.version)' in tauri.conf.json (expected x.y.z)." }
+# The Store requires the fourth number to be 0.
+$version = "$semver.0"
+
+$ids = Get-Content (Join-Path $root 'packaging\msix\identity.json') -Raw | ConvertFrom-Json
+$id = if ($Store) { $ids.store } else { $ids.test }
+foreach ($p in 'identityName', 'publisher', 'publisherDisplayName') {
+    if (-not $id.$p -or $id.$p -like 'FILL-IN*') {
+        throw "packaging\msix\identity.json: fill in store.$p from Partner Center (Product identity page) first."
+    }
+}
+
+# --- Release build ---------------------------------------------------------------
+$exe = Join-Path $root 'src-tauri\target\release\spenmanship.exe'
+if (-not $SkipBuild) {
+    Push-Location $root
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'with-build-env.ps1') npx tauri build --no-bundle
+        if ($LASTEXITCODE -ne 0) { throw "Release build failed (exit $LASTEXITCODE)." }
+    } finally { Pop-Location }
+}
+if (-not (Test-Path $exe)) { throw "No release build at $exe. Run without -SkipBuild." }
+
+# --- Stage the package folder -------------------------------------------------------
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force (Join-Path $stage 'Assets') | Out-Null
+Copy-Item $exe $stage
+
+$icons = Join-Path $root 'src-tauri\icons'
+foreach ($logo in 'StoreLogo', 'Square44x44Logo', 'Square71x71Logo', 'Square150x150Logo') {
+    Copy-Item (Join-Path $icons "$logo.png") (Join-Path $stage 'Assets')
+}
+
+$manifest = Get-Content (Join-Path $root 'packaging\msix\AppxManifest.xml') -Raw
+$manifest = $manifest.Replace('{{IDENTITY_NAME}}', [Security.SecurityElement]::Escape($id.identityName))
+$manifest = $manifest.Replace('{{PUBLISHER}}', [Security.SecurityElement]::Escape($id.publisher))
+$manifest = $manifest.Replace('{{PUBLISHER_DISPLAY_NAME}}', [Security.SecurityElement]::Escape($id.publisherDisplayName))
+$manifest = $manifest.Replace('{{VERSION}}', $version)
+[IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $manifest, (New-Object Text.UTF8Encoding $false))
+
+# --- Pack ----------------------------------------------------------------------------
+$suffix = if ($Store) { 'store' } else { 'test' }
+$msix = Join-Path $out "Spenmanship_${version}_x64_$suffix.msix"
+& $makeappx pack /o /h SHA256 /d $stage /p $msix | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "makeappx failed (exit $LASTEXITCODE)." }
+
+if ($Store) {
+    Write-Host ''
+    Write-Host "Store package: $msix"
+    Write-Host 'Upload it in Partner Center > your app > Packages. The Store signs it for you.'
+    exit 0
+}
+
+# --- Sign the test package with a local test certificate ---------------------------
+$cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+    Where-Object { $_.Subject -eq $id.publisher -and $_.NotAfter -gt (Get-Date) } |
+    Sort-Object NotAfter -Descending | Select-Object -First 1
+if (-not $cert) {
+    Write-Host "Creating test signing certificate '$($id.publisher)' in your personal certificate store..."
+    $cert = New-SelfSignedCertificate -Type Custom -Subject $id.publisher -KeyUsage DigitalSignature `
+        -FriendlyName 'Spenmanship MSIX test signing' -CertStoreLocation Cert:\CurrentUser\My `
+        -NotAfter (Get-Date).AddYears(3) `
+        -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+}
+$cer = Join-Path $out 'Spenmanship_test_certificate.cer'
+Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+
+& $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $msix | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "signtool failed (exit $LASTEXITCODE)." }
+
+Write-Host ''
+Write-Host "Test package: $msix"
+Write-Host 'To install it on this PC:'
+Write-Host "  1. Once only, in an administrator PowerShell, trust the test certificate:"
+Write-Host "       Import-Certificate -FilePath '$cer' -CertStoreLocation Cert:\LocalMachine\TrustedPeople"
+Write-Host "  2. Add-AppxPackage '$msix'"

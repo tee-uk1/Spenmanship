@@ -1,0 +1,13 @@
+{
+  "_comment": "Package identity. 'test' is for installing on your own PC. 'store' must match Partner Center > your app > Product management > Product identity exactly (Package/Identity/Name, Package/Identity/Publisher, Package/Properties/PublisherDisplayName).",
+  "test": {
+    "identityName": "Spenmanship.Dev",
+    "publisher": "CN=Spenmanship Dev",
+    "publisherDisplayName": "Spenmanship (test build)"
+  },
+  "store": {
+    "identityName": "FILL-IN-FROM-PARTNER-CENTER",
+    "publisher": "FILL-IN-FROM-PARTNER-CENTER",
+    "publisherDisplayName": "FILL-IN-FROM-PARTNER-CENTER"
+  }
+}
