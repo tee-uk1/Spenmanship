@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
+  <!-- Microsoft Store 1:1 box art. The app icon's artwork, full-bleed. Render: scripts/render-box-art.ps1 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#134e4a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1080" fill="url(#bg)"/>
+  <!-- icon artwork (512 units), centred and scaled 1.45x -->
+  <g transform="translate(540 540) scale(1.45) translate(-256 -256)">
+    <path d="M256 92 L340 250 L256 420 L172 250 Z" fill="#f5f5f4"/>
+    <path d="M256 250 L256 420" stroke="#134e4a" stroke-width="14" stroke-linecap="round"/>
+    <circle cx="256" cy="246" r="22" fill="#134e4a"/>
+    <path d="M120 200 Q92 250 120 300" fill="none" stroke="#fbbf24" stroke-width="22" stroke-linecap="round"/>
+    <path d="M392 200 Q420 250 392 300" fill="none" stroke="#fbbf24" stroke-width="22" stroke-linecap="round"/>
+  </g>
+</svg>

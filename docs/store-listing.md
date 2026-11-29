@@ -98,3 +98,8 @@ https://gist.github.com/tee-uk1/8738e5f1ea5f72f48aa45306ba51f7ce
 ## Notes for certification (optional box in the submission)
 
 Spenmanship is a dictation app. To try it: open Notepad, hold Ctrl+Shift+Space, say a sentence and release. It needs a microphone. All speech recognition and AI processing happen on the device; the app makes no network requests except optional model downloads the user starts.
+
+## Store logos (optional)
+
+- **1:1 box art:** `docs/store-screenshots/box-art-1080.png` (1080×1080). Rebuild it from `packaging/store/box-art.svg` with `scripts/render-box-art.ps1`.
+- 2:3 poster art: not needed (mainly for games and Xbox).
