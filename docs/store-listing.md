@@ -74,7 +74,9 @@ Productivity (subcategory: none needed)
 
 ## Privacy policy URL
 
-A public link to PRIVACY.md (see docs/microsoft-store.md, step 6).
+https://gist.github.com/tee-uk1/8738e5f1ea5f72f48aa45306ba51f7ce
+
+(A public copy of PRIVACY.md. If you change PRIVACY.md, update the Gist too: `gh gist edit 8738e5f1ea5f72f48aa45306ba51f7ce`.)
 
 ## Screenshots needed (at least 1, up to 10; 1366×768 or larger, PNG)
 

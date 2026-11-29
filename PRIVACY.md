@@ -33,4 +33,4 @@ If a future version changes any of this (for example, an optional feature that k
 
 ## Contact
 
-Questions: open an issue at https://github.com/tee-uk1/Spenmanship/issues.
+Questions: leave a comment on the public copy of this policy, https://gist.github.com/tee-uk1/8738e5f1ea5f72f48aa45306ba51f7ce.
