@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import {
+  api,
+  formatBytes,
+  type DictationResult,
+  type DownloadProgress,
+  type EngineStatus,
+  type Overview,
+  type Settings,
+} from "../api";
+import { HotkeyField } from "./HotkeyField";
+import { Models } from "./Models";
+import { Section, Select, Toggle } from "./ui";
+
+const LANGUAGES = [
+  { value: "en", label: "English" },
+  { value: "auto", label: "Detect automatically" },
+  { value: "es", label: "Spanish" },
+  { value: "fr", label: "French" },
+  { value: "de", label: "German" },
+  { value: "it", label: "Italian" },
+  { value: "pt", label: "Portuguese" },
+  { value: "nl", label: "Dutch" },
+  { value: "pl", label: "Polish" },
+  { value: "hi", label: "Hindi" },
+  { value: "ja", label: "Japanese" },
+  { value: "zh", label: "Chinese" },
+];
+
+function StatusChip({ engine }: { engine: EngineStatus }) {
+  const map = {
+    ready: ["bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200", "Ready"],
+    loading: ["bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200", "Loading model…"],
+    no_model: ["bg-black/5 text-black/70 dark:bg-white/10 dark:text-white/70", "No speech model yet"],
+    error: ["bg-red-100 text-red-900 dark:bg-red-500/20 dark:text-red-200", "Model problem"],
+  } as const;
+  const [cls, label] = map[engine.state];
+  const detail = "detail" in engine ? engine.detail : "";
+  return (
+    <span className={`rounded-full px-3 py-1 text-sm font-medium ${cls}`} title={detail} aria-live="polite">
+      {label}
+      {engine.state === "ready" && detail ? ` · ${detail}` : ""}
+    </span>
+  );
+}
+
+export function SettingsApp() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [progress, setProgress] = useState<Record<string, DownloadProgress>>({});
+  const [modelErrors, setModelErrors] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState("");
+  const [last, setLast] = useState<DictationResult | null>(null);
+
+  const refresh = useCallback(() => {
+    api.overview().then(setOverview);
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const subs = [
+      listen<EngineStatus>("engine-status", (e) =>
+        setOverview((o) => (o ? { ...o, engine: e.payload } : o)),
+      ),
+      listen<DownloadProgress>("model-download", (e) =>
+        setProgress((p) => ({ ...p, [e.payload.id]: e.payload })),
+      ),
+      listen<DictationResult>("dictation-result", (e) => setLast(e.payload)),
+    ];
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      subs.forEach((s) => s.then((f) => f()));
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refresh]);
+
+  if (!overview) {
+    return <div className="p-8 text-sm text-black/60">Loading…</div>;
+  }
+
+  const { settings, hardware, models, engine, microphones } = overview;
+  const update = async (patch: Partial<Settings>) => {
+    const next = { ...settings, ...patch };
+    setOverview({ ...overview, settings: next });
+    try {
+      const saved = await api.saveSettings(next);
+      setSaveError("");
+      setOverview((o) => (o ? { ...o, settings: saved } : o));
+    } catch (e) {
+      setSaveError(String(e));
+      refresh();
+    }
+  };
+
+  const activeModel = models.find((m) => m.id === settings.model);
+  const hasModel = models.some((m) => m.installed);
+  const recommended = models.find((m) => m.recommended);
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5 px-6 py-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <img src="/app-icon.svg" alt="" className="h-10 w-10" />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight">Spenmanship</h1>
+            <p className="text-sm text-black/60 dark:text-white/60">Speak, and it writes. Everything stays on this PC.</p>
+          </div>
+        </div>
+        <StatusChip engine={engine} />
+      </header>
+
+      {!hasModel && recommended && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-500/40 dark:bg-amber-500/10">
+          <h2 className="font-semibold">One step to get going</h2>
+          <p className="mt-1 text-sm">
+            Spenmanship needs a speech model to turn your voice into text. Download{" "}
+            <strong>{recommended.name}</strong> ({formatBytes(recommended.size)}) below. It's a one-off download; after
+            that everything works offline.
+          </p>
+        </div>
+      )}
+
+      <Section
+        title="Shortcut"
+        hint={
+          <>
+            <strong>Hold</strong> the shortcut while you speak, then let go. Or <strong>tap</strong> it once to talk
+            hands-free, and tap again when you're done.
+          </>
+        }
+      >
+        <HotkeyField value={settings.hotkey} onChange={(hotkey) => update({ hotkey })} />
+        {saveError && <p className="mt-2 text-sm text-red-700 dark:text-red-300">{saveError}</p>}
+      </Section>
+
+      <Section
+        title="Speech model"
+        hint={`This PC: ${Math.round(hardware.ram_gb)} GB memory, ${hardware.cpu_threads} CPU threads${
+          hardware.gpus.length ? `, ${hardware.gpus.map((g) => g.name).join(", ")}` : ""
+        }${hardware.gpu_build ? " (graphics card in use)" : ""}.`}
+      >
+        <Models
+          models={models}
+          active={settings.model}
+          progress={progress}
+          errors={modelErrors}
+          onChanged={refresh}
+          onError={(id, msg) => setModelErrors((e) => ({ ...e, [id]: msg }))}
+        />
+      </Section>
+
+      <Section title="Microphone and language">
+        <Select
+          label="Microphone"
+          value={settings.microphone ?? ""}
+          options={[
+            { value: "", label: "Windows default" },
+            ...microphones.map((m) => ({ value: m.id, label: m.name + (m.is_default ? " (default)" : "") })),
+          ]}
+          onChange={(v) => update({ microphone: v || null })}
+        />
+        <Select
+          label="Language"
+          value={settings.language}
+          options={LANGUAGES}
+          onChange={(language) => update({ language })}
+        />
+        {activeModel?.english_only && settings.language !== "en" && (
+          <p className="text-sm text-amber-700 dark:text-amber-300">
+            {activeModel.name} only understands English. Choose a multilingual model for other languages.
+          </p>
+        )}
+      </Section>
+
+      <Section title="Writing" hint="How your words are tidied before they're typed.">
+        <Toggle
+          label="Remove filler words"
+          description={'Drops "um", "uh", "you know" and repeated words.'}
+          checked={settings.remove_fillers}
+          onChange={(remove_fillers) => update({ remove_fillers })}
+        />
+        <Toggle
+          label="Spoken punctuation and layout"
+          description={'Say "comma", "full stop", "question mark", "new line" or "new paragraph".'}
+          checked={settings.spoken_commands}
+          onChange={(spoken_commands) => update({ spoken_commands })}
+        />
+        <Select
+          label="Email layout (greeting line, paragraphs, sign-off)"
+          value={settings.email_formatting}
+          options={[
+            { value: "auto", label: "In email apps" },
+            { value: "always", label: "Always" },
+            { value: "off", label: "Never" },
+          ]}
+          onChange={(email_formatting) => update({ email_formatting })}
+        />
+        <Toggle
+          label="New paragraph when I pause"
+          description="In emails, a long pause after a sentence starts a new paragraph."
+          checked={settings.pause_paragraphs}
+          onChange={(pause_paragraphs) => update({ pause_paragraphs })}
+        />
+        <Toggle
+          label="Add a space after each dictation"
+          description="So the next dictation doesn't run into the last one."
+          checked={settings.trailing_space}
+          onChange={(trailing_space) => update({ trailing_space })}
+        />
+        <Toggle
+          label="Extra-careful recognition"
+          description="A little more accurate, noticeably slower."
+          checked={settings.accurate_decoding}
+          onChange={(accurate_decoding) => update({ accurate_decoding })}
+        />
+        <Select
+          label="How text is put in"
+          value={settings.insert_method}
+          options={[
+            { value: "paste", label: "Paste (fast, recommended)" },
+            { value: "type", label: "Type it out (for apps that block paste)" },
+          ]}
+          onChange={(insert_method) => update({ insert_method })}
+        />
+      </Section>
+
+      <Section title="Try it here" hint="Click in the box, hold your shortcut and speak.">
+        <label className="sr-only" htmlFor="tryit">
+          Practice area
+        </label>
+        <textarea
+          id="tryit"
+          rows={6}
+          className="w-full rounded-xl border border-black/10 bg-white p-3 text-sm dark:border-white/15 dark:bg-[#16211f]"
+          placeholder="Your words will appear here…"
+        />
+        {last && (
+          <p className="mt-2 text-xs text-black/50 dark:text-white/50">
+            Last dictation: {(last.audio_ms / 1000).toFixed(1)} s of speech, ready in{" "}
+            {(last.total_ms / 1000).toFixed(2)} s{last.app ? ` · into ${last.app}` : ""}
+          </p>
+        )}
+      </Section>
+
+      <footer className="pb-4 text-center text-xs text-black/50 dark:text-white/50">
+        Free and private. Your voice and words never leave this computer.
+      </footer>
+    </div>
+  );
+}
