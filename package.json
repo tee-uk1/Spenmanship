@@ -10,7 +10,9 @@
     "tauri": "tauri",
     "app": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-build-env.ps1 npx tauri dev",
     "app:gpu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-build-env.ps1 npx tauri dev --features gpu",
-    "test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-build-env.ps1 cargo test --manifest-path src-tauri/Cargo.toml"
+    "msix": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-msix.ps1",
+    "msix:store": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-msix.ps1 -Store",
+    "test":"powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-build-env.ps1 cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

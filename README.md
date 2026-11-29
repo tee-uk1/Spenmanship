@@ -68,11 +68,12 @@ Closing the window keeps Spenmanship running in the system tray (bottom-right of
 
 ## Settings
 
-All settings are in the Spenmanship window: shortcut, microphone, language, speech model, and how text is tidied. Settings and models are stored in `%LOCALAPPDATA%\app.spenmanship.desktop`.
+All settings are in the Spenmanship window: shortcut, microphone, language, speech model, and how text is tidied. Settings and models are stored in `%LOCALAPPDATA%\app.spenmanship.desktop`. In the Microsoft Store version, Windows keeps them in Spenmanship's private package folder instead (`%LOCALAPPDATA%\Packages\<Spenmanship package>\LocalCache\Local\app.spenmanship.desktop`) and removes them when you uninstall.
 
 ## For developers
 
 - `npm run app` runs the app in development mode.
+- `npm run msix` builds a test MSIX package for your own PC; `npm run msix:store` builds the one to upload to the Microsoft Store. See [docs/microsoft-store.md](docs/microsoft-store.md).
 - `npm test` runs the Rust unit tests (text cleanup, email layout, audio processing, model registry, and a check that nothing except the model downloader uses the network).
 - Code layout is described in SPEC.md §3. The Rust backend is in `src-tauri/src`, the UI in `src`.
 
