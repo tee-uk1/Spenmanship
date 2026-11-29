@@ -30,7 +30,7 @@ pub enum EngineStatus {
 #[derive(Debug, Clone, Copy)]
 pub enum Phase {
     Idle,
-    Recording { started: Instant, hands_free: bool },
+    Recording { started: Instant, hands_free: bool, command: bool },
     Processing,
 }
 
@@ -51,6 +51,8 @@ pub struct AppState {
     /// The app the user was in when they pressed the hotkey.
     pub target: Mutex<ForegroundApp>,
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Why a shortcut couldn't be registered at startup (e.g. taken by another app).
+    pub hotkey_error: RwLock<Option<String>>,
     /// Bumped every time the indicator changes, so stale "hide" timers do nothing.
     pub indicator_gen: AtomicU64,
 }
@@ -78,6 +80,7 @@ impl AppState {
             phase: Mutex::new(Phase::Idle),
             target: Mutex::new(ForegroundApp::default()),
             downloads: Mutex::new(HashMap::new()),
+            hotkey_error: RwLock::new(None),
             indicator_gen: AtomicU64::new(0),
         }
     }

@@ -1,10 +1,10 @@
 //! Run a WAV file through the same pipeline as live dictation (minus insertion).
 //!
-//!   cargo run --example transcribe -- <model.bin> <audio.wav> [--email]
+//!   cargo run --example transcribe -- <model.bin | parakeet-folder> <audio.wav> [--email]
 
 use spenmanship_lib::audio::{process, resample, TARGET_RATE};
 use spenmanship_lib::cleanup::{self, CleanupOptions};
-use spenmanship_lib::stt::{whisper::WhisperEngine, SpeechEngine, SttOptions};
+use spenmanship_lib::stt::{parakeet::ParakeetEngine, whisper::WhisperEngine, SpeechEngine, SttOptions};
 use std::time::Instant;
 
 fn main() -> anyhow::Result<()> {
@@ -30,9 +30,13 @@ fn main() -> anyhow::Result<()> {
     println!("audio: {:.1}s, pauses: {:?}", audio.len() as f32 / TARGET_RATE as f32, prepared.pauses);
 
     let t_load = Instant::now();
-    let engine = WhisperEngine::load(model.as_ref(), model.contains(".en"))?;
+    let engine: Box<dyn SpeechEngine> = if std::path::Path::new(model).is_dir() {
+        Box::new(ParakeetEngine::load(model.as_ref())?)
+    } else {
+        println!("system: {}", whisper_rs::print_system_info());
+        Box::new(WhisperEngine::load(model.as_ref(), model.contains(".en"))?)
+    };
     println!("model load: {} ms", t_load.elapsed().as_millis());
-    println!("system: {}", whisper_rs::print_system_info());
     let _ = engine.transcribe(&vec![0.0; 16_000], &SttOptions::default());
 
     let t1 = Instant::now();

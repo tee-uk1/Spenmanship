@@ -7,6 +7,7 @@
 //! Every engine implements [`LlmEngine`] so other local models can be added later.
 
 pub mod cleanup;
+pub mod command;
 pub mod llama;
 
 use anyhow::Result;

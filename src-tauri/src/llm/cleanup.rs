@@ -105,7 +105,7 @@ fn words(t: &str) -> Vec<String> {
 }
 
 /// Models sometimes wrap the answer in quotes or add a label; remove that.
-fn strip_wrapping(answer: &str) -> String {
+pub(crate) fn strip_wrapping(answer: &str) -> String {
     let mut a = answer.trim();
     for label in ["Tidied text:", "Tidied:", "Output:", "Text:"] {
         if let Some(rest) = a.strip_prefix(label) {

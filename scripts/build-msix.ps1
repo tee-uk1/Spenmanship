@@ -58,9 +58,13 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $stage 'Assets') | Out-Null
 Copy-Item $exe $stage
 
-# The AI engine (llama.cpp) is built as DLLs that must sit next to the exe.
-$dlls = Get-ChildItem (Split-Path $exe) -Filter '*.dll' | Where-Object { $_.Name -match '^(llama|ggml)' }
-if (-not ($dlls | Where-Object Name -eq 'llama.dll')) { throw 'llama.dll is missing from the release build.' }
+# The AI engine (llama.cpp) and the Parakeet engine (sherpa-onnx, ONNX Runtime)
+# are DLLs that must sit next to the exe.
+$dlls = Get-ChildItem (Split-Path $exe) -Filter '*.dll' |
+    Where-Object { $_.Name -match '^(llama|ggml|onnxruntime|sherpa-onnx-c-api)' }
+foreach ($required in 'llama.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll') {
+    if (-not ($dlls | Where-Object Name -eq $required)) { throw "$required is missing from the release build." }
+}
 $dlls | Copy-Item -Destination $stage
 
 # Models that ship inside the package (spenmanship.exe looks in .\models).

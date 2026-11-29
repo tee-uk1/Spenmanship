@@ -99,7 +99,7 @@ impl LlmEngine for LlamaEngine {
         let vocab = self.model.vocab();
         let tokens = vocab.tokenize(prompt.as_bytes(), false, true);
         if tokens.len() + gen.max_tokens >= N_CTX as usize {
-            bail!("dictation too long for the AI tidy-up ({} tokens)", tokens.len());
+            bail!("text too long for the AI model ({} tokens)", tokens.len());
         }
 
         let mut guard = self.session.lock();
@@ -152,12 +152,12 @@ fn generate(
         }
         out.extend(vocab.token_to_piece(token, false, None));
         if started.elapsed() > gen.deadline {
-            bail!("AI tidy-up took too long ({} ms)", started.elapsed().as_millis());
+            bail!("the AI model took too long ({} ms)", started.elapsed().as_millis());
         }
         batch.clear();
         batch.add(token, session.cached.len() as i32, &[0], true)?;
         session.ctx.decode(&mut batch).context("AI model failed while writing")?;
         session.cached.push(token);
     }
-    bail!("AI tidy-up ran past its length limit")
+    bail!("the AI model's answer ran past its length limit")
 }

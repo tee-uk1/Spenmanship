@@ -1,6 +1,7 @@
 //! Speech-to-text. Every engine implements [`SpeechEngine`] so new open models
-//! (e.g. Parakeet via sherpa-onnx in Phase 3) can be added without touching the pipeline.
+//! (Whisper, Parakeet) can be swapped without touching the pipeline.
 
+pub mod parakeet;
 pub mod whisper;
 
 use anyhow::Result;
