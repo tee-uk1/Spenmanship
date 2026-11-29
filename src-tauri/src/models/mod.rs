@@ -18,15 +18,42 @@ pub struct ModelInfo {
     pub id: String,
     pub name: String,
     pub engine: String,
+    /// The model file, or for multi-file models the folder that holds `parts`.
     pub file: String,
+    #[serde(default)]
     pub url: String,
+    #[serde(default)]
     pub sha256: String,
+    /// Total size in bytes (all parts together for multi-file models).
     pub size: u64,
+    /// Files that make up a multi-file model (Parakeet), saved inside `file`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<ModelPart>,
     pub english_only: bool,
     pub speed: String,
     pub accuracy: String,
     pub notes: String,
     pub license: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelPart {
+    pub file: String,
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+impl ModelInfo {
+    /// Every file to download as (name inside the model folder or "" for a
+    /// single-file model, url, sha256, size).
+    fn files(&self) -> Vec<(&str, &str, &str, u64)> {
+        if self.parts.is_empty() {
+            vec![("", &self.url, &self.sha256, self.size)]
+        } else {
+            self.parts.iter().map(|p| (p.file.as_str(), p.url.as_str(), p.sha256.as_str(), p.size)).collect()
+        }
+    }
 }
 
 static REGISTRY: Lazy<Vec<ModelInfo>> =
@@ -67,8 +94,16 @@ fn bundled_dir() -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.join("models"))
 }
 
+fn size_is(path: &Path, size: u64) -> bool {
+    std::fs::metadata(path).map(|m| m.is_file() && m.len() == size).unwrap_or(false)
+}
+
 fn complete(path: &Path, model: &ModelInfo) -> bool {
-    std::fs::metadata(path).map(|m| m.len() == model.size).unwrap_or(false)
+    if model.parts.is_empty() {
+        size_is(path, model.size)
+    } else {
+        model.parts.iter().all(|p| size_is(&path.join(&p.file), p.size))
+    }
 }
 
 /// True when the model came with the app (it can't be deleted from inside it).
@@ -93,7 +128,9 @@ pub fn is_installed(models_dir: &Path, model: &ModelInfo) -> bool {
 
 pub fn delete(models_dir: &Path, model: &ModelInfo) -> Result<()> {
     let p = model_path(models_dir, model);
-    if p.exists() {
+    if p.is_dir() {
+        std::fs::remove_dir_all(p)?;
+    } else if p.exists() {
         std::fs::remove_file(p)?;
     }
     Ok(())
@@ -114,20 +151,47 @@ where
 {
     tokio::fs::create_dir_all(models_dir).await?;
     let final_path = model_path(models_dir, model);
-    let part = models_dir.join(format!("{}.part", model.file));
+    if !model.parts.is_empty() {
+        tokio::fs::create_dir_all(&final_path).await?;
+    }
 
     let client = reqwest::Client::builder()
         .user_agent(concat!("Spenmanship/", env!("CARGO_PKG_VERSION")))
         .build()?;
+    let mut done = 0u64; // bytes of earlier parts
+    for (name, url, sha256, size) in model.files() {
+        let dest = if name.is_empty() { final_path.clone() } else { final_path.join(name) };
+        // A part finished in an earlier, interrupted download is kept.
+        if !name.is_empty() && size_is(&dest, size) {
+            done += size;
+            continue;
+        }
+        let progress = |n: u64| on_progress(Progress { id: model.id.clone(), downloaded: done + n, total: model.size });
+        download_file(&client, url, sha256, &dest, &cancel, progress).await?;
+        done += size;
+    }
+    Ok(final_path)
+}
+
+async fn download_file(
+    client: &reqwest::Client,
+    url: &str,
+    sha256: &str,
+    dest: &Path,
+    cancel: &AtomicBool,
+    on_progress: impl Fn(u64),
+) -> Result<()> {
+    let mut part_name = dest.file_name().unwrap_or_default().to_os_string();
+    part_name.push(".part");
+    let part = dest.with_file_name(part_name);
     let resp = client
-        .get(&model.url)
+        .get(url)
         .send()
         .await
         .context("Could not reach the download server. Check your internet connection.")?;
     if !resp.status().is_success() {
         bail!("Download failed: the server answered {}", resp.status());
     }
-    let total = resp.content_length().unwrap_or(model.size);
 
     let mut file = tokio::fs::File::create(&part).await?;
     let mut hasher = Sha256::new();
@@ -144,23 +208,24 @@ where
         hasher.update(&chunk);
         file.write_all(&chunk).await?;
         downloaded += chunk.len() as u64;
-        if downloaded - last_report >= 1 << 20 || downloaded == total {
+        if downloaded - last_report >= 1 << 20 {
             last_report = downloaded;
-            on_progress(Progress { id: model.id.clone(), downloaded, total });
+            on_progress(downloaded);
         }
     }
     file.flush().await?;
     drop(file);
+    on_progress(downloaded);
 
     let digest = hex::encode(hasher.finalize());
-    if !digest.eq_ignore_ascii_case(&model.sha256) {
+    if !digest.eq_ignore_ascii_case(sha256) {
         let _ = tokio::fs::remove_file(&part).await;
         return Err(anyhow!(
             "The downloaded file failed its safety check (SHA-256 mismatch) and was deleted. Please try again."
         ));
     }
-    tokio::fs::rename(&part, &final_path).await?;
-    Ok(final_path)
+    tokio::fs::rename(&part, dest).await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -171,9 +236,14 @@ mod tests {
     fn registry_is_well_formed() {
         assert!(!registry().is_empty());
         for m in registry() {
-            assert_eq!(m.sha256.len(), 64, "{} needs a SHA-256", m.id);
-            assert!(m.url.starts_with("https://"), "{} must download over HTTPS", m.id);
-            assert!(m.size > 0);
+            for (_, url, sha256, size) in m.files() {
+                assert_eq!(sha256.len(), 64, "{} needs a SHA-256", m.id);
+                assert!(url.starts_with("https://"), "{} must download over HTTPS", m.id);
+                assert!(size > 0);
+            }
+            if !m.parts.is_empty() {
+                assert_eq!(m.parts.iter().map(|p| p.size).sum::<u64>(), m.size, "{} total size", m.id);
+            }
         }
     }
 

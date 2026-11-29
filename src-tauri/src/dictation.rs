@@ -1,7 +1,7 @@
 //! The dictation pipeline:
 //! hotkey -> capture -> trim -> speech-to-text -> cleanup -> insert at cursor.
 
-use crate::audio::process;
+use crate::audio::{autostop::AutoStop, process};
 use crate::cleanup::{self, CleanupOptions};
 use crate::context;
 use crate::indicator;
@@ -12,7 +12,8 @@ use crate::personal;
 use crate::settings::{EmailFormatting, HistoryKeep, Settings};
 use crate::state::{AppState, EngineStatus, Phase};
 use crate::store::NewHistory;
-use crate::stt::{whisper::WhisperEngine, SpeechEngine, SttOptions};
+use crate::styles::{self, Style};
+use crate::stt::{parakeet::ParakeetEngine, whisper::WhisperEngine, SpeechEngine, SttOptions};
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,36 +42,72 @@ pub struct DictationResult {
     pub ai_ms: u64,
     /// True if the AI tidy-up changed at least one line.
     pub ai: bool,
+    /// The writing style used for the app ("casual", "formal"...).
+    pub style: &'static str,
     pub total_ms: u64,
 }
 
-pub fn on_hotkey_pressed(app: &AppHandle) {
+/// Which shortcut was pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// Dictate at the cursor.
+    Dictate,
+    /// Rewrite the selected text (command mode).
+    Command,
+}
+
+pub fn on_hotkey_pressed(app: &AppHandle, key: Key) {
     let state = app.state::<AppState>();
     let phase = *state.phase.lock();
     match phase {
-        Phase::Idle => start_recording(app),
-        Phase::Recording { hands_free: true, .. } => finish(app),
+        Phase::Idle => start_recording(app, key == Key::Command),
+        Phase::Recording { hands_free: true, .. } if key == Key::Dictate => finish(app),
         _ => {}
     }
 }
 
-pub fn on_hotkey_released(app: &AppHandle) {
+pub fn on_hotkey_released(app: &AppHandle, key: Key) {
     let state = app.state::<AppState>();
     let mut phase = state.phase.lock();
-    if let Phase::Recording { started, hands_free: false } = *phase {
-        if started.elapsed().as_millis() < TAP_MS {
-            *phase = Phase::Recording { started, hands_free: true };
-            drop(phase);
-            indicator::show(app, "hands_free", "Listening — press again to finish");
+    let Phase::Recording { started, hands_free: false, command } = *phase else { return };
+    if command != (key == Key::Command) {
+        return;
+    }
+    let tapped = started.elapsed().as_millis() < TAP_MS;
+    if tapped && command {
+        // Command mode is hold-to-talk only.
+        *phase = Phase::Idle;
+        drop(phase);
+        let _ = state.recorder.stop();
+        indicator::show_then_hide(
+            app,
+            "error",
+            "Select text, then hold the key while you say what to change",
+            Duration::from_secs(3),
+        );
+    } else if tapped {
+        *phase = Phase::Recording { started, hands_free: true, command: false };
+        drop(phase);
+        let msg = if state.settings.read().auto_stop {
+            "Listening hands-free · stops when you pause"
         } else {
-            drop(phase);
-            finish(app);
-        }
+            "Listening hands-free · press again to finish"
+        };
+        indicator::show(app, "hands_free", msg);
+    } else {
+        drop(phase);
+        finish(app);
     }
 }
 
-fn start_recording(app: &AppHandle) {
+fn start_recording(app: &AppHandle, command: bool) {
     let state = app.state::<AppState>();
+    if command {
+        if let Err(msg) = command_mode_ready(&state) {
+            indicator::show_then_hide(app, "error", msg, Duration::from_secs(4));
+            return;
+        }
+    }
     let engine_ready = state.engine.read().is_some();
     if !engine_ready {
         let msg = match &*state.engine_status.read() {
@@ -88,13 +125,25 @@ fn start_recording(app: &AppHandle) {
     *state.target.lock() = context::foreground_app();
     let mic = state.settings.read().microphone.clone();
     let level_app = app.clone();
+    let auto_stop = parking_lot::Mutex::new(AutoStop::new());
+    let started = Instant::now();
     let result = state.recorder.start(mic, move |level| {
         let _ = level_app.emit_to(indicator::LABEL, "audio-level", level);
+        if auto_stop.lock().push(level, started.elapsed().as_millis() as u64).is_some() {
+            let state = level_app.state::<AppState>();
+            let hands_free = matches!(*state.phase.lock(), Phase::Recording { hands_free: true, .. });
+            if hands_free && state.settings.read().auto_stop {
+                // Not from this audio callback: stopping waits for it to return.
+                let app = level_app.clone();
+                std::thread::spawn(move || finish(&app));
+            }
+        }
     });
     match result {
         Ok(()) => {
-            *state.phase.lock() = Phase::Recording { started: Instant::now(), hands_free: false };
-            indicator::show(app, "listening", "Listening");
+            *state.phase.lock() = Phase::Recording { started: Instant::now(), hands_free: false, command };
+            let msg = if command { "Listening · say how to change the selected text" } else { "Listening" };
+            indicator::show(app, "listening", msg);
         }
         Err(e) => {
             log::error!("could not start recording: {e:#}");
@@ -105,24 +154,27 @@ fn start_recording(app: &AppHandle) {
 
 fn finish(app: &AppHandle) {
     let state = app.state::<AppState>();
-    {
+    let command = {
         let mut phase = state.phase.lock();
-        if !matches!(*phase, Phase::Recording { .. }) {
-            return;
-        }
+        let Phase::Recording { command, .. } = *phase else { return };
         *phase = Phase::Processing;
-    }
-    indicator::show(app, "processing", "Writing");
+        command
+    };
+    indicator::show(app, "processing", if command { "Working out the change" } else { "Writing" });
     let app = app.clone();
     std::thread::Builder::new()
         .name("dictation".into())
         .spawn(move || {
-            let outcome = process_recording(&app);
+            let outcome = if command { process_command(&app) } else { process_recording(&app) };
             let state = app.state::<AppState>();
             *state.phase.lock() = Phase::Idle;
             match outcome {
                 Ok(Some(result)) => {
-                    indicator::show_then_hide(&app, "done", "Done", Duration::from_millis(700));
+                    if command {
+                        indicator::show_then_hide(&app, "done", "Done · Ctrl+Z undoes it", Duration::from_secs(2));
+                    } else {
+                        indicator::show_then_hide(&app, "done", "Done", Duration::from_millis(700));
+                    }
                     let _ = app.emit("dictation-result", result);
                 }
                 Ok(None) => {
@@ -137,9 +189,18 @@ fn finish(app: &AppHandle) {
         .expect("spawn dictation thread");
 }
 
-fn process_recording(app: &AppHandle) -> anyhow::Result<Option<DictationResult>> {
-    let t0 = Instant::now();
-    let state = app.state::<AppState>();
+/// What the speech model heard in the recording that just ended.
+struct Heard {
+    segments: Vec<crate::stt::Segment>,
+    pauses: Vec<(u32, u32)>,
+    audio_ms: u64,
+    stt_ms: u64,
+    words: Vec<crate::store::DictionaryWord>,
+    settings: Settings,
+}
+
+/// Stop recording and transcribe. `None` if nothing was said.
+fn transcribe_recording(state: &AppState) -> anyhow::Result<Option<Heard>> {
     let captured = state.recorder.stop()?;
     let audio = captured.to_16k();
     let audio_ms = audio.len() as u64 * 1000 / crate::audio::TARGET_RATE as u64;
@@ -162,14 +223,86 @@ fn process_recording(app: &AppHandle) -> anyhow::Result<Option<DictationResult>>
     let t_stt = Instant::now();
     let segments = engine.transcribe(&prepared.audio, &opts)?;
     let stt_ms = t_stt.elapsed().as_millis() as u64;
+    Ok(Some(Heard { segments, pauses: prepared.pauses, audio_ms, stt_ms, words, settings }))
+}
+
+/// Command mode needs the AI model.
+fn command_mode_ready(state: &AppState) -> Result<(), String> {
+    if !state.settings.read().command_mode {
+        return Err("Command mode is switched off in Settings".into());
+    }
+    if state.llm.read().is_some() {
+        return Ok(());
+    }
+    Err(match &*state.llm_status.read() {
+        EngineStatus::Loading(_) => "The AI model is still loading…".into(),
+        EngineStatus::Error(e) => format!("AI model problem: {e}"),
+        _ => "Command mode needs the AI model. Download one in Settings".into(),
+    })
+}
+
+/// Longest a command-mode rewrite may take.
+const COMMAND_BUDGET: Duration = Duration::from_secs(60);
+
+/// Command mode: rewrite the selected text the way the user asked.
+fn process_command(app: &AppHandle) -> anyhow::Result<Option<DictationResult>> {
+    let t0 = Instant::now();
+    let state = app.state::<AppState>();
+    let Some(heard) = transcribe_recording(&state)? else { return Ok(None) };
+    let instruction = cleanup::join_segments(&heard.segments, &[], false);
+    let instruction = instruction.trim();
+    if instruction.is_empty() {
+        return Ok(None);
+    }
+    let selection = insert::copy_selection()?
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("Select some text first, then hold the command shortcut"))?;
+    let llm = state.llm.read().clone().ok_or_else(|| anyhow::anyhow!("The AI model isn't loaded"))?;
+    indicator::show(app, "processing", format!("Rewriting: \u{201c}{}\u{201d}", short(instruction, 40)));
+    let t_ai = Instant::now();
+    let rewritten = llm::command::rewrite(&*llm, instruction, &selection, COMMAND_BUDGET)?;
+    let ai_ms = t_ai.elapsed().as_millis() as u64;
+    insert::insert_text(&rewritten, heard.settings.insert_method)?;
 
     let target = state.target.lock().clone();
-    let email = match settings.email_formatting {
-        EmailFormatting::Always => true,
-        EmailFormatting::Off => false,
-        EmailFormatting::Auto => target.is_email(),
+    let result = DictationResult {
+        raw: format!("Command: {instruction}\n\nBefore:\n{selection}"),
+        text: rewritten,
+        app: target.process,
+        audio_ms: heard.audio_ms,
+        stt_ms: heard.stt_ms,
+        ai_ms,
+        ai: true,
+        style: "command",
+        total_ms: t0.elapsed().as_millis() as u64,
     };
-    let raw = cleanup::join_segments(&segments, &prepared.pauses, email && settings.pause_paragraphs);
+    log::info!("command \"{instruction}\" on {} chars: AI {} ms, total {} ms", selection.len(), ai_ms, result.total_ms);
+    save_to_history(&state, &heard.settings, &result);
+    Ok(Some(result))
+}
+
+fn short(t: &str, max: usize) -> String {
+    if t.chars().count() <= max {
+        return t.to_string();
+    }
+    format!("{}…", t.chars().take(max).collect::<String>().trim_end())
+}
+
+fn process_recording(app: &AppHandle) -> anyhow::Result<Option<DictationResult>> {
+    let t0 = Instant::now();
+    let state = app.state::<AppState>();
+    let Some(heard) = transcribe_recording(&state)? else { return Ok(None) };
+    let Heard { segments, pauses, audio_ms, stt_ms, words, settings } = heard;
+
+    let target = state.target.lock().clone();
+    let style = if settings.app_styles_on { styles::style_for(&target, &settings.app_styles) } else { Style::Normal };
+    let email = style != Style::Raw
+        && match settings.email_formatting {
+            EmailFormatting::Always => true,
+            EmailFormatting::Off => false,
+            EmailFormatting::Auto => target.is_email(),
+        };
+    let raw = cleanup::join_segments(&segments, &pauses, email && settings.pause_paragraphs);
     let heard = personal::apply_sounds_like(&raw, &words);
     let rules = cleanup::clean(
         &heard,
@@ -189,7 +322,9 @@ fn process_recording(app: &AppHandle) -> anyhow::Result<Option<DictationResult>>
     let mut text = if let Some(snippet) = personal::match_snippet(&rules, &snippets) {
         snippet.body.clone()
     } else {
-        let llm = settings.ai_tidy.unwrap_or(false).then(|| state.llm.read().clone()).flatten();
+        // Raw style (code editors) keeps the speaker's exact words.
+        let use_ai = settings.ai_tidy.unwrap_or(false) && style != Style::Raw;
+        let llm = use_ai.then(|| state.llm.read().clone()).flatten();
         let tidied = match llm {
             Some(llm) if rules.split_whitespace().count() >= llm::cleanup::MIN_WORDS => {
                 indicator::show(app, "processing", "Tidying up");
@@ -200,7 +335,7 @@ fn process_recording(app: &AppHandle) -> anyhow::Result<Option<DictationResult>>
             }
             _ => rules,
         };
-        cleanup::finish(&tidied, email)
+        styles::apply(style, &cleanup::finish(&tidied, email))
     };
     let ai_ms = t_ai.elapsed().as_millis() as u64;
     if settings.trailing_space && !text.ends_with('\n') && !text.ends_with(',') {
@@ -217,6 +352,7 @@ fn process_recording(app: &AppHandle) -> anyhow::Result<Option<DictationResult>>
         stt_ms,
         ai_ms,
         ai: ai_lines > 0,
+        style: style.name(),
         total_ms: t0.elapsed().as_millis() as u64,
     };
     log::info!(
@@ -263,11 +399,15 @@ pub fn load_engine(app: &AppHandle) {
     let app = app.clone();
     let name = info.name.clone();
     let english_only = info.english_only;
+    let kind = info.engine.clone();
     std::thread::spawn(move || {
         let t = Instant::now();
-        match WhisperEngine::load(&path, english_only) {
+        let loaded: anyhow::Result<Arc<dyn SpeechEngine>> = match kind.as_str() {
+            "parakeet" => ParakeetEngine::load(&path).map(|e| Arc::new(e) as Arc<dyn SpeechEngine>),
+            _ => WhisperEngine::load(&path, english_only).map(|e| Arc::new(e) as Arc<dyn SpeechEngine>),
+        };
+        match loaded {
             Ok(engine) => {
-                let engine: Arc<dyn SpeechEngine> = Arc::new(engine);
                 // Warm up so the first real dictation is not slow.
                 let _ = engine.transcribe(&vec![0.0; 16_000], &SttOptions::default());
                 *app.state::<AppState>().engine.write() = Some(engine);
@@ -288,7 +428,7 @@ pub fn load_llm(app: &AppHandle) {
     let state = app.state::<AppState>();
     let (enabled, id) = {
         let s = state.settings.read();
-        (s.ai_tidy.unwrap_or(false), s.llm_model.clone())
+        (llm_wanted(&s), s.llm_model.clone())
     };
     let info = id.as_deref().and_then(models::find).filter(|m| m.is_llm());
     let path = info.and_then(|m| models::locate(&state.models_dir, m));
@@ -315,7 +455,7 @@ pub fn load_llm(app: &AppHandle) {
                 let _ = llm::cleanup::tidy(&*engine, "so um this is just a quick warm up", &[], Duration::from_secs(30));
                 let state = app.state::<AppState>();
                 // The user may have switched the tidy-up off while it loaded.
-                if !state.settings.read().ai_tidy.unwrap_or(false) {
+                if !llm_wanted(&state.settings.read()) {
                     set_llm_status(&app, EngineStatus::Off);
                     return;
                 }
@@ -329,6 +469,11 @@ pub fn load_llm(app: &AppHandle) {
             }
         }
     });
+}
+
+/// The AI model is loaded when the tidy-up or command mode is on.
+fn llm_wanted(s: &Settings) -> bool {
+    s.ai_tidy.unwrap_or(false) || s.command_mode
 }
 
 fn set_llm_status(app: &AppHandle, status: EngineStatus) {

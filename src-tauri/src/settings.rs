@@ -1,5 +1,6 @@
 //! User settings, stored as JSON in the app's data folder.
 
+use crate::styles::{default_app_styles, AppStyle};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -52,6 +53,17 @@ impl HistoryKeep {
     }
 }
 
+/// What to do when the user corrects a dictation (see `learn`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LearnWords {
+    /// Offer to add corrected names and terms to the dictionary.
+    Suggest,
+    /// Add them without asking.
+    AutoAdd,
+    Off,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -79,6 +91,15 @@ pub struct Settings {
     /// Id of the AI tidy-up model from the model registry.
     pub llm_model: Option<String>,
     pub history_keep: HistoryKeep,
+    /// Use a different writing style per app (casual chat, formal email...).
+    pub app_styles_on: bool,
+    pub app_styles: Vec<AppStyle>,
+    /// In hands-free mode, stop by itself when the user stops talking.
+    pub auto_stop: bool,
+    /// Command mode: select text, hold this shortcut and say how to change it.
+    pub command_mode: bool,
+    pub command_hotkey: String,
+    pub learn_words: LearnWords,
     pub first_run_done: bool,
 }
 
@@ -100,6 +121,12 @@ impl Default for Settings {
             ai_tidy: None,
             llm_model: None,
             history_keep: HistoryKeep::Days30,
+            app_styles_on: true,
+            app_styles: default_app_styles(),
+            auto_stop: true,
+            command_mode: true,
+            command_hotkey: "Ctrl+Alt+Space".into(),
+            learn_words: LearnWords::Suggest,
             first_run_done: false,
         }
     }
@@ -111,9 +138,14 @@ impl Settings {
     }
 
     pub fn load(data_dir: &Path) -> Self {
-        match std::fs::read_to_string(Self::path(data_dir)) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                log::warn!("settings file unreadable, using defaults: {e}");
+        let path = Self::path(data_dir);
+        match std::fs::read_to_string(&path) {
+            // Some editors (and Windows PowerShell) start the file with a byte-order mark.
+            Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap_or_else(|e| {
+                // Keep a copy, so the user's settings aren't lost when defaults are saved over them.
+                let backup = data_dir.join("settings.unreadable.json");
+                let _ = std::fs::copy(&path, &backup);
+                log::warn!("settings file unreadable ({e}), using defaults; old file kept as {}", backup.display());
                 Self::default()
             }),
             Err(_) => Self::default(),
@@ -132,6 +164,15 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_file_with_a_byte_order_mark() {
+        let dir = std::env::temp_dir().join(format!("spen-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(Settings::path(&dir), "\u{feff}{\"hotkey\":\"F15\"}").unwrap();
+        assert_eq!(Settings::load(&dir).hotkey, "F15");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn missing_fields_use_defaults() {
