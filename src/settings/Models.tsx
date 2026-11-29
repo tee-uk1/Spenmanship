@@ -56,8 +56,9 @@ export function Models({
                 </div>
                 <p className="mt-1 text-sm text-black/60 dark:text-white/60">{m.notes}</p>
                 <p className="mt-1 text-xs text-black/50 dark:text-white/50">
-                  {formatBytes(m.size)} · Speed: {m.speed} · Accuracy: {m.accuracy} ·{" "}
-                  {m.english_only ? "English only" : "~100 languages"}
+                  {formatBytes(m.size)} · Speed: {m.speed} · Accuracy: {m.accuracy}
+                  {m.engine === "llama" ? "" : ` · ${m.english_only ? "English only" : "~100 languages"}`}
+                  {m.bundled ? " · Included with Spenmanship" : ""}
                 </p>
               </div>
               <div className="flex shrink-0 gap-2">
@@ -76,13 +77,15 @@ export function Models({
                         Use
                       </Button>
                     )}
-                    <Button
-                      kind="danger"
-                      label={`Delete ${m.name}`}
-                      onClick={() => api.deleteModel(m.id).then(onChanged, (e) => onError(m.id, String(e)))}
-                    >
-                      Delete
-                    </Button>
+                    {!m.bundled && (
+                      <Button
+                        kind="danger"
+                        label={`Delete ${m.name}`}
+                        onClick={() => api.deleteModel(m.id).then(onChanged, (e) => onError(m.id, String(e)))}
+                      >
+                        Delete
+                      </Button>
+                    )}
                   </>
                 ) : (
                   <Button kind={m.recommended ? "primary" : "secondary"} label={`Download ${m.name}`} onClick={() => download(m.id)}>

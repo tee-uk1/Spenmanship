@@ -9,9 +9,45 @@ import {
   type Overview,
   type Settings,
 } from "../api";
+import { Dictionary } from "./Dictionary";
+import { History } from "./History";
 import { HotkeyField } from "./HotkeyField";
 import { Models } from "./Models";
-import { Section, Select, Toggle } from "./ui";
+import { Snippets } from "./Snippets";
+import { Section, Select, Tabs, Toggle } from "./ui";
+
+type Tab = "settings" | "dictionary" | "snippets" | "history";
+const TABS: { value: Tab; label: string }[] = [
+  { value: "settings", label: "Settings" },
+  { value: "dictionary", label: "Dictionary" },
+  { value: "snippets", label: "Snippets" },
+  { value: "history", label: "History" },
+];
+
+function AiStatus({ status, on }: { status: EngineStatus; on: boolean }) {
+  if (!on) return null;
+  const text = {
+    ready: "Ready",
+    loading: "Loading…",
+    no_model: "No AI model yet: download one below",
+    off: "Off",
+    error: "Problem loading the AI model",
+  }[status.state];
+  const detail = "detail" in status ? status.detail : "";
+  const cls =
+    status.state === "ready"
+      ? "text-emerald-700 dark:text-emerald-300"
+      : status.state === "error" || status.state === "no_model"
+        ? "text-amber-700 dark:text-amber-300"
+        : "text-black/60 dark:text-white/60";
+  return (
+    <p className={`text-sm ${cls}`} aria-live="polite" title={detail}>
+      AI model: {text}
+      {status.state === "ready" ? ` · ${detail}` : ""}
+      {status.state === "error" ? ` (${detail})` : ""}
+    </p>
+  );
+}
 
 const LANGUAGES = [
   { value: "en", label: "English" },
@@ -33,6 +69,7 @@ function StatusChip({ engine }: { engine: EngineStatus }) {
     ready: ["bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200", "Ready"],
     loading: ["bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200", "Loading model…"],
     no_model: ["bg-black/5 text-black/70 dark:bg-white/10 dark:text-white/70", "No speech model yet"],
+    off: ["bg-black/5 text-black/70 dark:bg-white/10 dark:text-white/70", "Off"],
     error: ["bg-red-100 text-red-900 dark:bg-red-500/20 dark:text-red-200", "Model problem"],
   } as const;
   const [cls, label] = map[engine.state];
@@ -51,6 +88,7 @@ export function SettingsApp() {
   const [modelErrors, setModelErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState("");
   const [last, setLast] = useState<DictationResult | null>(null);
+  const [tab, setTab] = useState<Tab>("settings");
 
   const refresh = useCallback(() => {
     api.overview().then(setOverview);
@@ -62,6 +100,7 @@ export function SettingsApp() {
       listen<EngineStatus>("engine-status", (e) =>
         setOverview((o) => (o ? { ...o, engine: e.payload } : o)),
       ),
+      listen<EngineStatus>("llm-status", (e) => setOverview((o) => (o ? { ...o, llm: e.payload } : o))),
       listen<DownloadProgress>("model-download", (e) =>
         setProgress((p) => ({ ...p, [e.payload.id]: e.payload })),
       ),
@@ -79,7 +118,10 @@ export function SettingsApp() {
     return <div className="p-8 text-sm text-black/60">Loading…</div>;
   }
 
-  const { settings, hardware, models, engine, microphones } = overview;
+  const { settings, hardware, models, engine, llm, microphones } = overview;
+  const speechModels = models.filter((m) => m.engine !== "llama");
+  const aiModels = models.filter((m) => m.engine === "llama");
+  const aiOn = settings.ai_tidy ?? false;
   const update = async (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
     setOverview({ ...overview, settings: next });
@@ -93,9 +135,9 @@ export function SettingsApp() {
     }
   };
 
-  const activeModel = models.find((m) => m.id === settings.model);
-  const hasModel = models.some((m) => m.installed);
-  const recommended = models.find((m) => m.recommended);
+  const activeModel = speechModels.find((m) => m.id === settings.model);
+  const hasModel = speechModels.some((m) => m.installed);
+  const recommended = speechModels.find((m) => m.recommended);
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-6 py-6">
@@ -109,6 +151,17 @@ export function SettingsApp() {
         </div>
         <StatusChip engine={engine} />
       </header>
+
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+
+      {tab === "dictionary" && <Dictionary />}
+      {tab === "snippets" && <Snippets />}
+      {tab === "history" && (
+        <History keep={settings.history_keep} onKeepChange={(history_keep) => update({ history_keep })} />
+      )}
+
+      {tab === "settings" && (
+      <>
 
       {!hasModel && recommended && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-500/40 dark:bg-amber-500/10">
@@ -141,13 +194,42 @@ export function SettingsApp() {
         }${hardware.gpu_build ? " (graphics card in use)" : ""}.`}
       >
         <Models
-          models={models}
+          models={speechModels}
           active={settings.model}
           progress={progress}
           errors={modelErrors}
           onChanged={refresh}
           onError={(id, msg) => setModelErrors((e) => ({ ...e, [id]: msg }))}
         />
+      </Section>
+
+      <Section
+        title="AI tidy-up"
+        hint="A small AI model built into Spenmanship fixes punctuation, removes filler words and handles self-corrections. It runs on this PC; nothing is sent anywhere."
+      >
+        <Toggle
+          label="Tidy my dictation with AI"
+          description={
+            hardware.tier === "lite"
+              ? "This PC has limited memory, so it may be slower. The basic tidy-up below always works."
+              : 'Turns "meet at 3, no wait, 4" into "meet at 4". Adds a moment after each dictation.'
+          }
+          checked={aiOn}
+          onChange={(ai_tidy) => update({ ai_tidy })}
+        />
+        <AiStatus status={llm} on={aiOn} />
+        {aiOn && (
+          <div className="mt-3">
+            <Models
+              models={aiModels}
+              active={settings.llm_model}
+              progress={progress}
+              errors={modelErrors}
+              onChanged={refresh}
+              onError={(id, msg) => setModelErrors((e) => ({ ...e, [id]: msg }))}
+            />
+          </div>
+        )}
       </Section>
 
       <Section title="Microphone and language">
@@ -173,7 +255,7 @@ export function SettingsApp() {
         )}
       </Section>
 
-      <Section title="Writing" hint="How your words are tidied before they're typed.">
+      <Section title="Writing" hint="Basic tidy-up rules. These always apply, with or without the AI.">
         <Toggle
           label="Remove filler words"
           description={'Drops "um", "uh", "you know" and repeated words.'}
@@ -238,10 +320,13 @@ export function SettingsApp() {
         {last && (
           <p className="mt-2 text-xs text-black/50 dark:text-white/50">
             Last dictation: {(last.audio_ms / 1000).toFixed(1)} s of speech, ready in{" "}
-            {(last.total_ms / 1000).toFixed(2)} s{last.app ? ` · into ${last.app}` : ""}
+            {(last.total_ms / 1000).toFixed(2)} s{last.ai ? ` (AI tidy-up ${(last.ai_ms / 1000).toFixed(2)} s)` : ""}
+            {last.app ? ` · into ${last.app}` : ""}
           </p>
         )}
       </Section>
+      </>
+      )}
 
       <footer className="pb-4 text-center text-xs text-black/50 dark:text-white/50">
         Free and private. Your voice and words never leave this computer.
