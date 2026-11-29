@@ -6,6 +6,7 @@ use crate::hardware::Hardware;
 use crate::models::{self, ModelInfo};
 use crate::settings::Settings;
 use crate::state::{AppState, EngineStatus};
+use crate::store::{DictionaryWord, HistoryItem, Snippet};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -16,6 +17,8 @@ pub struct ModelEntry {
     #[serde(flatten)]
     pub info: ModelInfo,
     pub installed: bool,
+    /// Shipped with the app (so it can't be deleted).
+    pub bundled: bool,
     pub downloading: bool,
     pub recommended: bool,
 }
@@ -26,6 +29,7 @@ pub struct Overview {
     pub hardware: Hardware,
     pub models: Vec<ModelEntry>,
     pub engine: EngineStatus,
+    pub llm: EngineStatus,
     pub microphones: Vec<InputDevice>,
     pub models_dir: String,
 }
@@ -36,11 +40,16 @@ fn model_entries(state: &AppState) -> Vec<ModelEntry> {
         .iter()
         .map(|m| ModelEntry {
             installed: models::is_installed(&state.models_dir, m),
+            bundled: models::is_bundled(m),
             downloading: downloading.contains_key(&m.id),
-            recommended: m.id == state.hardware.recommended_model,
+            recommended: m.id == state.hardware.recommended_model || m.id == state.hardware.recommended_llm,
             info: m.clone(),
         })
         .collect()
+}
+
+fn err(e: anyhow::Error) -> String {
+    format!("{e:#}")
 }
 
 #[tauri::command]
@@ -50,6 +59,7 @@ pub fn get_overview(state: State<'_, AppState>) -> Overview {
         hardware: state.hardware.clone(),
         models: model_entries(&state),
         engine: state.engine_status.read().clone(),
+        llm: state.llm_status.read().clone(),
         microphones: audio::list_input_devices(),
         models_dir: state.models_dir.display().to_string(),
     }
@@ -66,18 +76,24 @@ pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Setti
     if settings.hotkey != old.hotkey {
         if let Err(e) = crate::register_hotkey(&app, &settings.hotkey) {
             let _ = crate::register_hotkey(&app, &old.hotkey);
-            return Err(format!("{e:#}"));
+            return Err(err(e));
         }
     }
-    let model_changed = settings.model != old.model;
     settings.save(&state.data_dir).map_err(|e| format!("Could not save settings: {e:#}"))?;
     *state.settings.write() = settings.clone();
-    if model_changed {
+    if settings.model != old.model {
         dictation::load_engine(&app);
+    }
+    if settings.ai_tidy != old.ai_tidy || settings.llm_model != old.llm_model {
+        dictation::load_llm(&app);
+    }
+    if settings.history_keep != old.history_keep {
+        state.store.prune_history(settings.history_keep.days()).map_err(err)?;
     }
     Ok(settings)
 }
 
+/// Use an installed model: a speech model, or the AI tidy-up model.
 #[tauri::command]
 pub fn select_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
     let info = models::find(&id).ok_or("Unknown model")?;
@@ -86,10 +102,18 @@ pub fn select_model(app: AppHandle, state: State<'_, AppState>, id: String) -> R
     }
     {
         let mut s = state.settings.write();
-        s.model = Some(id);
-        s.save(&state.data_dir).map_err(|e| e.to_string())?;
+        if info.is_llm() {
+            s.llm_model = Some(id);
+        } else {
+            s.model = Some(id);
+        }
+        s.save(&state.data_dir).map_err(err)?;
     }
-    dictation::load_engine(&app);
+    if info.is_llm() {
+        dictation::load_llm(&app);
+    } else {
+        dictation::load_engine(&app);
+    }
     Ok(())
 }
 
@@ -112,30 +136,30 @@ pub async fn download_model(app: AppHandle, id: String) -> Result<(), String> {
     })
     .await;
     state.downloads.lock().remove(&id);
+    result.map_err(err)?;
 
-    match result {
-        Ok(_) => {
-            // First model downloaded: start using it straight away.
-            let use_it = {
-                let mut s = state.settings.write();
-                let no_working_model = s
-                    .model
-                    .as_deref()
-                    .and_then(models::find)
-                    .is_none_or(|m| !models::is_installed(&models_dir, m));
-                if no_working_model {
-                    s.model = Some(id.clone());
-                    let _ = s.save(&state.data_dir);
-                }
-                no_working_model
-            };
-            if use_it {
-                dictation::load_engine(&app);
-            }
-            Ok(())
+    // First model of its kind: start using it straight away.
+    let use_it = {
+        let mut s = state.settings.write();
+        let current = if info.is_llm() { &mut s.llm_model } else { &mut s.model };
+        let no_working_model = current
+            .as_deref()
+            .and_then(models::find)
+            .is_none_or(|m| !models::is_installed(&models_dir, m));
+        if no_working_model {
+            *current = Some(id.clone());
+            let _ = s.save(&state.data_dir);
         }
-        Err(e) => Err(format!("{e:#}")),
+        no_working_model
+    };
+    if use_it {
+        if info.is_llm() {
+            dictation::load_llm(&app);
+        } else {
+            dictation::load_engine(&app);
+        }
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -148,20 +172,97 @@ pub fn cancel_download(state: State<'_, AppState>, id: String) {
 #[tauri::command]
 pub fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
     let info = models::find(&id).ok_or("Unknown model")?;
-    let in_use = state.settings.read().model.as_deref() == Some(id.as_str());
+    let in_use = {
+        let s = state.settings.read();
+        let current = if info.is_llm() { &s.llm_model } else { &s.model };
+        current.as_deref() == Some(id.as_str())
+    };
     if in_use {
-        *state.engine.write() = None;
+        // Release the file before deleting it.
+        if info.is_llm() {
+            *state.llm.write() = None;
+        } else {
+            *state.engine.write() = None;
+        }
     }
     models::delete(&state.models_dir, info).map_err(|e| format!("Could not delete the model: {e:#}"))?;
     if in_use {
-        let mut s = state.settings.write();
-        s.model = models::registry()
-            .iter()
-            .find(|m| models::is_installed(&state.models_dir, m))
-            .map(|m| m.id.clone());
-        let _ = s.save(&state.data_dir);
-        drop(s);
-        dictation::load_engine(&app);
+        {
+            let mut s = state.settings.write();
+            let next = |mut it: Box<dyn Iterator<Item = &'static ModelInfo>>| {
+                it.find(|m| models::is_installed(&state.models_dir, m)).map(|m| m.id.clone())
+            };
+            if info.is_llm() {
+                s.llm_model = next(Box::new(models::llm_models()));
+            } else {
+                s.model = next(Box::new(models::speech_models()));
+            }
+            let _ = s.save(&state.data_dir);
+        }
+        if info.is_llm() {
+            dictation::load_llm(&app);
+        } else {
+            dictation::load_engine(&app);
+        }
     }
     Ok(())
+}
+
+// ---- Dictionary ----------------------------------------------------------------
+
+#[tauri::command]
+pub fn list_dictionary(state: State<'_, AppState>) -> Result<Vec<DictionaryWord>, String> {
+    state.store.dictionary().map_err(err)
+}
+
+#[tauri::command]
+pub fn add_dictionary_word(
+    state: State<'_, AppState>,
+    phrase: String,
+    sounds_like: String,
+) -> Result<Vec<DictionaryWord>, String> {
+    state.store.add_word(&phrase, &sounds_like).map_err(err)?;
+    state.store.dictionary().map_err(err)
+}
+
+#[tauri::command]
+pub fn delete_dictionary_word(state: State<'_, AppState>, id: i64) -> Result<Vec<DictionaryWord>, String> {
+    state.store.delete_word(id).map_err(err)?;
+    state.store.dictionary().map_err(err)
+}
+
+// ---- Snippets ------------------------------------------------------------------
+
+#[tauri::command]
+pub fn list_snippets(state: State<'_, AppState>) -> Result<Vec<Snippet>, String> {
+    state.store.snippets().map_err(err)
+}
+
+#[tauri::command]
+pub fn add_snippet(state: State<'_, AppState>, trigger: String, body: String) -> Result<Vec<Snippet>, String> {
+    state.store.add_snippet(&trigger, &body).map_err(err)?;
+    state.store.snippets().map_err(err)
+}
+
+#[tauri::command]
+pub fn delete_snippet(state: State<'_, AppState>, id: i64) -> Result<Vec<Snippet>, String> {
+    state.store.delete_snippet(id).map_err(err)?;
+    state.store.snippets().map_err(err)
+}
+
+// ---- History -------------------------------------------------------------------
+
+#[tauri::command]
+pub fn search_history(state: State<'_, AppState>, query: String) -> Result<Vec<HistoryItem>, String> {
+    state.store.search_history(&query, 200).map_err(err)
+}
+
+#[tauri::command]
+pub fn delete_history(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    state.store.delete_history(id).map_err(err)
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.store.clear_history().map_err(err)
 }

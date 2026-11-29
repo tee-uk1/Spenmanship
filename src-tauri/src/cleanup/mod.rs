@@ -86,11 +86,18 @@ pub fn clean(raw: &str, opts: CleanupOptions) -> String {
         t = remove_fillers(&t);
     }
     t = remove_stutters(&t);
-    t = tidy(&t);
-    if opts.email {
-        t = email::format_email(&t);
+    finish(&t, opts.email)
+}
+
+/// Final layout pass: spacing, capitals and (optionally) email layout. Run on
+/// the rule-based text, or on the AI tidy-up's answer.
+pub fn finish(t: &str, email: bool) -> String {
+    let t = tidy(t);
+    if email {
+        email::format_email(&t)
+    } else {
+        t
     }
-    t
 }
 
 fn apply_spoken_commands(t: &str) -> String {
@@ -288,5 +295,13 @@ mod tests {
             "Hi Sam,\n\nI hope you're well. I wanted to follow up on the budget for the Leeds project.\n\n\
              Could you send me the latest figures by Friday?\n\nThanks,\nTravis"
         );
+    }
+
+    /// The AI path is clean(no email) -> AI -> finish(email); with no AI changes
+    /// it must give exactly what the rules-only path gives.
+    #[test]
+    fn finish_after_plain_clean_matches_email_clean() {
+        let raw = "Hi Sam, I hope you're well. Um, the report is attached. New paragraph. Thanks, Travis.";
+        assert_eq!(finish(&clean(raw, ALL), true), clean(raw, EMAIL));
     }
 }

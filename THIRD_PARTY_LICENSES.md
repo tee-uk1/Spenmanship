@@ -1,18 +1,25 @@
 # Third-party licences
 
-Spenmanship itself is released under the MIT licence. It uses the following third-party components.
+Spenmanship itself is released under the MIT licence. It uses the following third-party components. Full licence texts for the bundled models and the AI engine are in [packaging/licenses](packaging/licenses) and ship inside the app package.
 
-## Speech models (downloaded by the user, not bundled yet)
+## Models
+
+Whisper Small (English) and Qwen2.5 1.5B ship inside the Microsoft Store package. The others are optional downloads from inside the app.
 
 | Model | Source | Licence | Attribution |
 |---|---|---|---|
 | Whisper base.en, small.en (q5_1), small, large-v3-turbo (q5_0) | OpenAI Whisper weights, converted to GGML by the whisper.cpp project (huggingface.co/ggerganov/whisper.cpp) | MIT | Copyright (c) 2022 OpenAI |
+| Qwen2.5 1.5B Instruct and 0.5B Instruct (GGUF, Q4_K_M) | Qwen team, Alibaba Cloud (huggingface.co/Qwen) | Apache-2.0 | Copyright Alibaba Cloud. Licence text: packaging/licenses/Qwen2.5-LICENSE.txt. Used unmodified. |
 
-## Libraries compiled into the app
+The Qwen2.5 **3B** model is deliberately not offered: it uses the more restrictive Qwen Research licence.
+
+## Libraries in the app
 
 | Component | Licence |
 |---|---|
 | whisper.cpp / ggml (via `whisper-rs`, `whisper-rs-sys`) | MIT |
+| llama.cpp / ggml (via `llama-cpp-2`, `llama-cpp-sys-2`), shipped as `llama.dll` and `ggml*.dll` | MIT (Copyright The ggml authors) |
+| SQLite (via `rusqlite`, compiled in) | Public domain (rusqlite: MIT) |
 | Tauri 2 and its plugins (`tauri`, `tauri-plugin-global-shortcut`) | MIT or Apache-2.0 |
 | `cpal` (audio capture) | Apache-2.0 |
 | `arboard` (clipboard) | MIT or Apache-2.0 |
@@ -31,5 +38,3 @@ Spenmanship itself is released under the MIT licence. It uses the following thir
 | NVIDIA Parakeet TDT 0.6B v3 | CC-BY-4.0 | Attribution required in the app's About screen |
 | sherpa-onnx | Apache-2.0 | |
 | Silero VAD | MIT | |
-| llama.cpp (via `llama-cpp-2`) | MIT | |
-| rusqlite / SQLite | MIT / public domain | |

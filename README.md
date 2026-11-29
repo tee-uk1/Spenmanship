@@ -65,16 +65,26 @@ Closing the window keeps Spenmanship running in the system tray (bottom-right of
 - End with a sign-off: *"…Thanks, Travis."* It goes on its own lines at the bottom.
 - Spoken punctuation works too: "comma", "full stop", "question mark", "exclamation mark", "new line".
 - Tap the shortcut instead of holding it to talk hands-free; tap again to finish.
+- Change your mind mid-sentence and the AI tidy-up keeps only the correction: *"…on Tuesday, no wait, Wednesday"* becomes *"…on Wednesday"*.
+
+## AI tidy-up, dictionary and snippets
+
+- **AI tidy-up.** A small AI model (Qwen2.5) built into Spenmanship fixes punctuation, removes filler words and handles self-corrections. It runs on your PC, inside Spenmanship, with no separate program or service. If it's ever unsure, Spenmanship types the basic tidied version instead. In development builds, download the AI model from the **Settings** tab; the Microsoft Store version includes it.
+- **Dictionary.** Add names, jargon and acronyms (and optionally what they get misheard as). Spenmanship listens out for them and spells them your way.
+- **Snippets.** Dictate a short phrase on its own, such as *"my address"*, and Spenmanship types the saved text instead.
+- **History.** Search, copy or delete past dictations. They're kept on your PC for 30 days by default; change that, or turn history off, on the History tab.
 
 ## Settings
 
-All settings are in the Spenmanship window: shortcut, microphone, language, speech model, and how text is tidied. Settings and models are stored in `%LOCALAPPDATA%\app.spenmanship.desktop`. In the Microsoft Store version, Windows keeps them in Spenmanship's private package folder instead (`%LOCALAPPDATA%\Packages\<Spenmanship package>\LocalCache\Local\app.spenmanship.desktop`) and removes them when you uninstall.
+All settings are in the Spenmanship window: shortcut, microphone, language, speech model, AI tidy-up, and how text is tidied. Settings, models, history, the dictionary and snippets are stored in `%LOCALAPPDATA%\app.spenmanship.desktop`. In the Microsoft Store version, Windows keeps them in Spenmanship's private package folder instead (`%LOCALAPPDATA%\Packages\<Spenmanship package>\LocalCache\Local\app.spenmanship.desktop`) and removes them when you uninstall.
 
 ## For developers
 
 - `npm run app` runs the app in development mode.
 - `npm run msix` builds a test MSIX package for your own PC; `npm run msix:store` builds the one to upload to the Microsoft Store. See [docs/microsoft-store.md](docs/microsoft-store.md).
-- `npm test` runs the Rust unit tests (text cleanup, email layout, audio processing, model registry, and a check that nothing except the model downloader uses the network).
+- `npm test` runs the Rust unit tests (text cleanup, email layout, AI tidy-up safety checks, dictionary, snippets, history database, audio processing, model registry, and a check that nothing except the model downloader uses the network).
+- `cargo run --release --example llm_check -- <whisper.bin> <llm.gguf> [audio.wav]` (in `src-tauri`) runs both models on sample sentences and prints the AI tidy-up and its timing.
+- llama.cpp is built as DLLs (`llama.dll`, `ggml*.dll`) that `build.rs` copies next to the exe, because whisper.cpp and llama.cpp each contain ggml and can't both be linked statically. Any package must ship those DLLs next to `spenmanship.exe` (the MSIX script does). The MSI from `tauri build` doesn't include them yet.
 - Code layout is described in SPEC.md §3. The Rust backend is in `src-tauri/src`, the UI in `src`.
 
 ## Licence

@@ -51,12 +51,14 @@ export function Button({
   kind = "secondary",
   disabled,
   label,
+  type = "button",
 }: {
   children: ReactNode;
   onClick?: () => void;
   kind?: "primary" | "secondary" | "danger";
   disabled?: boolean;
   label?: string;
+  type?: "button" | "submit";
 }) {
   const styles = {
     primary: "bg-nib text-white hover:bg-nib-dark",
@@ -65,7 +67,7 @@ export function Button({
   }[kind];
   return (
     <button
-      type="button"
+      type={type}
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
@@ -102,5 +104,64 @@ export function Select<T extends string>({
         ))}
       </select>
     </label>
+  );
+}
+
+export function TextInput({
+  label,
+  value,
+  onChange,
+  placeholder,
+  help,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  help?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="text-sm font-medium">{label}</span>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 w-full rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm dark:border-white/15 dark:bg-[#16211f]"
+      />
+      {help && <span className="mt-1 block text-xs text-black/50 dark:text-white/50">{help}</span>}
+    </label>
+  );
+}
+
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div role="tablist" aria-label="Sections" className="flex gap-1 rounded-xl bg-black/5 p-1 dark:bg-white/10">
+      {tabs.map((t) => (
+        <button
+          key={t.value}
+          type="button"
+          role="tab"
+          aria-selected={value === t.value}
+          onClick={() => onChange(t.value)}
+          className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            value === t.value
+              ? "bg-white shadow-sm dark:bg-[#16211f]"
+              : "text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white"
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
   );
 }
