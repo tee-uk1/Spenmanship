@@ -51,6 +51,10 @@ Speech recognition uses OpenAI Whisper (included) or NVIDIA Parakeet (optional d
 
 First release.
 
+### 0.1.1 (next update)
+
+Dictated text is now also kept out of clipboard manager apps, not just Windows clipboard history and sync.
+
 ## Features (up to 20, each up to 200 characters)
 
 1. Dictate into any app with a hold-to-talk shortcut
