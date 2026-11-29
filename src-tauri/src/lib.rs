@@ -93,8 +93,39 @@ fn which_key(app: &AppHandle, shortcut: &Shortcut) -> dictation::Key {
     }
 }
 
+/// Log to the terminal (when there is one) and to spenmanship.log in the app's
+/// data folder, replaced on each start. Only technical events go in it (timings,
+/// errors), never dictated text.
+fn init_logging() {
+    use std::io::Write;
+    struct Both(Option<std::fs::File>);
+    impl Write for Both {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let _ = std::io::stderr().write_all(buf);
+            if let Some(f) = &mut self.0 {
+                let _ = f.write_all(buf);
+                let _ = f.flush();
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let file = std::env::var_os("LOCALAPPDATA").and_then(|d| {
+        let dir = std::path::Path::new(&d).join("app.spenmanship.desktop");
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::File::create(dir.join("spenmanship.log")).ok()
+    });
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,whisper_rs=warn"))
+        .target(env_logger::Target::Pipe(Box::new(Both(file))))
+        .init();
+    // A crash in a background thread would otherwise vanish without a trace.
+    std::panic::set_hook(Box::new(|info| log::error!("crash: {info}")));
+}
+
 pub fn run() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,whisper_rs=warn")).init();
+    init_logging();
 
     tauri::Builder::default()
         .plugin(
@@ -114,6 +145,7 @@ pub fn run() {
             let hw = hardware::detect();
             log::info!("hardware: {hw:?}");
             let state = AppState::new(data_dir, hw);
+            log::info!("startup: settings and database ready");
             {
                 let mut s = state.settings.write();
                 if s.tier.is_none() {
@@ -146,7 +178,9 @@ pub fn run() {
 
             let handle = app.handle().clone();
             setup_hotkeys(&handle);
+            log::info!("startup: shortcuts registered");
             indicator::setup(&handle);
+            log::info!("startup: indicator ready");
             dictation::load_engine(&handle);
             dictation::load_llm(&handle);
 
@@ -175,6 +209,7 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            log::info!("startup: tray icon ready");
 
             if needs_setup || cfg!(debug_assertions) {
                 show_main_window(&handle);
