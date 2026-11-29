@@ -115,7 +115,7 @@ fn finish(app: &AppHandle) {
                     let _ = app.emit("dictation-result", result);
                 }
                 Ok(None) => {
-                    indicator::show_then_hide(&app, "error", "Didn't catch that", Duration::from_millis(1500));
+                    indicator::show_then_hide(&app, "error", "Didn't catch that", Duration::from_secs(2));
                 }
                 Err(e) => {
                     log::error!("dictation failed: {e:#}");
