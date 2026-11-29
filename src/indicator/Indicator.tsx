@@ -7,10 +7,12 @@ const BARS = 7;
 export function Indicator() {
   const [status, setStatus] = useState<IndicatorState>({ state: "listening", message: "Listening" });
   const [level, setLevel] = useState(0);
+  const [fading, setFading] = useState(false);
   const smooth = useRef(0);
 
   useEffect(() => {
     const offState = listen<IndicatorState>("indicator-state", (e) => {
+      setFading(false);
       setStatus(e.payload);
       if (e.payload.state !== "listening" && e.payload.state !== "hands_free") setLevel(0);
     });
@@ -20,9 +22,12 @@ export function Indicator() {
       smooth.current = v > smooth.current ? v : smooth.current * 0.7 + v * 0.3;
       setLevel(smooth.current);
     });
+    // The backend fades the pill out before hiding it (see indicator.rs, FADE).
+    const offFade = listen("indicator-fade", () => setFading(true));
     return () => {
       offState.then((f) => f());
       offLevel.then((f) => f());
+      offFade.then((f) => f());
     };
   }, []);
 
@@ -31,7 +36,11 @@ export function Indicator() {
     status.state === "error" ? "bg-red-400" : status.state === "done" ? "bg-emerald-400" : "bg-amber-400";
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center p-1">
+    <div
+      className={`flex h-screen w-screen items-center justify-center p-1 ${
+        fading ? "opacity-0 transition-opacity duration-300" : "opacity-100"
+      }`}
+    >
       <div
         role="status"
         aria-live="polite"
