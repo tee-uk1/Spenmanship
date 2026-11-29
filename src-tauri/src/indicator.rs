@@ -51,23 +51,39 @@ pub fn show(app: &AppHandle, state: &'static str, message: impl Into<String>) {
     let _ = win.show();
 }
 
-/// Show a final state, then hide after `after` unless something newer happened.
+/// How long the pill takes to fade out. Must match the fade in Indicator.tsx.
+const FADE: Duration = Duration::from_millis(300);
+
+/// Show a final state, then fade out after `after` unless something newer happened.
 pub fn show_then_hide(app: &AppHandle, state: &'static str, message: impl Into<String>, after: Duration) {
     show(app, state, message);
     let gen = app.state::<AppState>().indicator_gen.load(Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
+        let current = || app.state::<AppState>().indicator_gen.load(Ordering::SeqCst) == gen;
         std::thread::sleep(after);
-        if app.state::<AppState>().indicator_gen.load(Ordering::SeqCst) == gen {
+        if !current() {
+            return;
+        }
+        let _ = app.emit_to(LABEL, "indicator-fade", ());
+        std::thread::sleep(FADE);
+        if current() {
             hide(&app);
         }
     });
 }
 
 pub fn hide(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window(LABEL) {
-        let _ = win.hide();
+    let Some(win) = app.get_webview_window(LABEL) else { return };
+    // The pill is shown with a direct Win32 call (so it never takes focus), which
+    // Tauri doesn't know about. Tauri's own hide() then thinks the window is
+    // already hidden and does nothing, so hide it the same direct way.
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        win32::hide(hwnd.0);
+        return;
     }
+    let _ = win.hide();
 }
 
 #[cfg(windows)]
@@ -76,8 +92,14 @@ mod win32 {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
+
+    pub fn hide(raw: *mut c_void) {
+        unsafe {
+            let _ = ShowWindow(HWND(raw), SW_HIDE);
+        }
+    }
 
     pub fn make_non_activating(raw: *mut c_void) {
         let hwnd = HWND(raw);
