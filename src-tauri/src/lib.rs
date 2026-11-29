@@ -8,19 +8,21 @@ mod dictation;
 pub mod hardware;
 mod indicator;
 pub mod insert;
+pub mod learn;
 pub mod llm;
 pub mod models;
 pub mod personal;
 pub mod settings;
 mod state;
 pub mod store;
+pub mod styles;
 pub mod stt;
 
 use state::AppState;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -30,13 +32,65 @@ pub(crate) fn show_main_window(app: &AppHandle) {
     }
 }
 
-/// Register the push-to-talk shortcut, replacing any previous one.
-pub(crate) fn register_hotkey(app: &AppHandle, hotkey: &str) -> anyhow::Result<()> {
+/// Register the dictation shortcut and, when command mode is on, the command
+/// shortcut, replacing any previous ones.
+pub(crate) fn register_hotkeys(app: &AppHandle, s: &settings::Settings) -> anyhow::Result<()> {
     let gs = app.global_shortcut();
     gs.unregister_all()?;
-    gs.register(hotkey)
-        .map_err(|e| anyhow::anyhow!("Could not use the shortcut \"{hotkey}\": {e}. It may be taken by another app."))?;
+    let register = |hotkey: &str| {
+        gs.register(hotkey)
+            .map_err(|e| anyhow::anyhow!("Could not use the shortcut \"{hotkey}\": {e}. It may be taken by another app."))
+    };
+    register(&s.hotkey)?;
+    if s.command_mode {
+        if s.command_hotkey.eq_ignore_ascii_case(&s.hotkey) {
+            anyhow::bail!("The command shortcut must be different from the dictation shortcut");
+        }
+        register(&s.command_hotkey)?;
+    }
     Ok(())
+}
+
+/// Command-mode shortcuts to try, in order, while the user hasn't chosen one.
+const COMMAND_KEYS: [&str; 3] = ["Ctrl+Alt+Space", "Ctrl+Shift+Alt+Space", "Alt+Shift+Space"];
+
+/// Register the shortcuts at startup. If the standard command shortcut is
+/// taken by another app, try the next one, so command mode works out of the box.
+fn setup_hotkeys(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let mut s = state.settings.read().clone();
+    let mut result = register_hotkeys(app, &s);
+    if result.is_err() && s.command_mode && COMMAND_KEYS.contains(&s.command_hotkey.as_str()) {
+        for key in COMMAND_KEYS.iter().filter(|k| **k != s.command_hotkey) {
+            let mut next = s.clone();
+            next.command_hotkey = key.to_string();
+            if register_hotkeys(app, &next).is_ok() {
+                log::info!("command shortcut {} is taken; using {key}", s.command_hotkey);
+                s = next;
+                let _ = s.save(&state.data_dir);
+                *state.settings.write() = s.clone();
+                result = Ok(());
+                break;
+            }
+        }
+    }
+    if let Err(e) = &result {
+        log::error!("{e:#}");
+        // Make sure dictation works even if the command shortcut doesn't.
+        let _ = register_hotkeys(app, &settings::Settings { command_mode: false, ..s });
+    }
+    *state.hotkey_error.write() = result.err().map(|e| format!("{e:#}"));
+}
+
+/// Which of our shortcuts this is.
+fn which_key(app: &AppHandle, shortcut: &Shortcut) -> dictation::Key {
+    let state = app.state::<AppState>();
+    let command = state.settings.read().command_hotkey.parse::<Shortcut>().ok();
+    if command.is_some_and(|c| c.id() == shortcut.id()) {
+        dictation::Key::Command
+    } else {
+        dictation::Key::Dictate
+    }
 }
 
 pub fn run() {
@@ -45,9 +99,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| match event.state {
-                    ShortcutState::Pressed => dictation::on_hotkey_pressed(app),
-                    ShortcutState::Released => dictation::on_hotkey_released(app),
+                .with_handler(|app, shortcut, event| {
+                    let key = which_key(app, shortcut);
+                    match event.state {
+                        ShortcutState::Pressed => dictation::on_hotkey_pressed(app, key),
+                        ShortcutState::Released => dictation::on_hotkey_released(app, key),
+                    }
                 })
                 .build(),
         )
@@ -81,7 +138,6 @@ pub fn run() {
                 let _ = s.save(&state.data_dir);
                 let _ = state.store.prune_history(s.history_keep.days());
             }
-            let hotkey = state.settings.read().hotkey.clone();
             let needs_setup = {
                 let s = state.settings.read();
                 !s.first_run_done || s.model.is_none()
@@ -89,17 +145,16 @@ pub fn run() {
             app.manage(state);
 
             let handle = app.handle().clone();
-            if let Err(e) = register_hotkey(&handle, &hotkey) {
-                log::error!("{e:#}");
-            }
+            setup_hotkeys(&handle);
             indicator::setup(&handle);
             dictation::load_engine(&handle);
             dictation::load_llm(&handle);
 
             // Tray icon
             let open = MenuItem::with_id(app, "open", "Open Spenmanship", true, None::<&str>)?;
+            let fix = MenuItem::with_id(app, "fix", "Fix last dictation…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &fix, &quit])?;
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().cloned().expect("app icon"))
                 .tooltip("Spenmanship — hold your shortcut to dictate")
@@ -107,6 +162,10 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main_window(app),
+                    "fix" => {
+                        show_main_window(app);
+                        let _ = app.emit_to("main", "fix-last", ());
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -148,6 +207,10 @@ pub fn run() {
             commands::search_history,
             commands::delete_history,
             commands::clear_history,
+            commands::recent_apps,
+            commands::default_app_styles,
+            commands::fix_dictation,
+            commands::learn_word,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spenmanship");

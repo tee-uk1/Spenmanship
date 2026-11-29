@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_CONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
-    VK_MENU, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_V, VK_LCONTROL,
+    VK_MENU, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_V, VK_LCONTROL, VK_C,
 };
 
 /// The hotkey's modifier keys may still be held when we are ready to insert;
@@ -76,13 +76,7 @@ enum Saved {
 
 pub fn paste(text: &str) -> Result<()> {
     let mut cb = Clipboard::new().map_err(|e| anyhow!("clipboard unavailable: {e}"))?;
-    let saved = if let Ok(t) = cb.get_text() {
-        Saved::Text(t)
-    } else if let Ok(img) = cb.get_image() {
-        Saved::Image(img.to_owned_img())
-    } else {
-        Saved::Nothing
-    };
+    let saved = save(&mut cb);
 
     let windows_text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     // Keep dictated text out of Windows clipboard history (Win+V) and cloud sync.
@@ -97,15 +91,53 @@ pub fn paste(text: &str) -> Result<()> {
 
     // Give the target app time to read the clipboard before restoring it.
     std::thread::sleep(Duration::from_millis(350));
-    let restore = match saved {
+    restore(&mut cb, saved);
+    Ok(())
+}
+
+/// Copy the text selected in the app in front (Ctrl+C), then put the user's
+/// clipboard back as it was. `None` if nothing is selected.
+pub fn copy_selection() -> Result<Option<String>> {
+    let mut cb = Clipboard::new().map_err(|e| anyhow!("clipboard unavailable: {e}"))?;
+    let saved = save(&mut cb);
+    // Start empty, so an unchanged clipboard can't be mistaken for the selection.
+    cb.clear().map_err(|e| anyhow!("could not use the clipboard: {e}"))?;
+    send(&[key(VK_CONTROL, false), key(VK_C, false), key(VK_C, true), key(VK_CONTROL, true)])?;
+
+    let deadline = Instant::now() + Duration::from_millis(700);
+    let mut copied = None;
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(30));
+        if let Ok(t) = cb.get_text() {
+            if !t.is_empty() {
+                copied = Some(t.replace("\r\n", "\n"));
+                break;
+            }
+        }
+    }
+    restore(&mut cb, saved);
+    Ok(copied)
+}
+
+fn save(cb: &mut Clipboard) -> Saved {
+    if let Ok(t) = cb.get_text() {
+        Saved::Text(t)
+    } else if let Ok(img) = cb.get_image() {
+        Saved::Image(img.to_owned_img())
+    } else {
+        Saved::Nothing
+    }
+}
+
+fn restore(cb: &mut Clipboard, saved: Saved) {
+    let result = match saved {
         Saved::Text(t) => cb.set().exclude_from_history().text(t),
         Saved::Image(img) => cb.set_image(img),
         Saved::Nothing => cb.clear(),
     };
-    if let Err(e) = restore {
+    if let Err(e) = result {
         log::warn!("could not restore the clipboard: {e}");
     }
-    Ok(())
 }
 
 pub fn type_text(text: &str) -> Result<()> {

@@ -24,7 +24,16 @@ function shortcutFromEvent(e: KeyboardEvent): string | null {
   return [...mods, key].join("+");
 }
 
-export function HotkeyField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function HotkeyField({
+  value,
+  onChange,
+  name = "shortcut",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  /** What the shortcut is for, for screen readers ("dictation shortcut"). */
+  name?: string;
+}) {
   const [capturing, setCapturing] = useState(false);
   const [hint, setHint] = useState("");
 
@@ -63,7 +72,9 @@ export function HotkeyField({ value, onChange }: { value: string; onChange: (v: 
         {capturing ? (
           <Button onClick={() => setCapturing(false)}>Cancel</Button>
         ) : (
-          <Button onClick={() => setCapturing(true)}>Change</Button>
+          <Button label={`Change ${name}`} onClick={() => setCapturing(true)}>
+            Change
+          </Button>
         )}
       </div>
       {hint && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">{hint}</p>}

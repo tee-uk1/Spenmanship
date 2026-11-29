@@ -56,6 +56,44 @@
     "license": "MIT (OpenAI Whisper weights)"
   },
   {
+    "id": "parakeet-tdt-0.6b-v3-int8",
+    "name": "Parakeet TDT 0.6B v3",
+    "engine": "parakeet",
+    "file": "parakeet-tdt-0.6b-v3-int8",
+    "size": 670576784,
+    "parts": [
+      {
+        "file": "encoder.int8.onnx",
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/encoder.int8.onnx",
+        "sha256": "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479",
+        "size": 652282294
+      },
+      {
+        "file": "decoder.int8.onnx",
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/decoder.int8.onnx",
+        "sha256": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+        "size": 11845274
+      },
+      {
+        "file": "joiner.int8.onnx",
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/joiner.int8.onnx",
+        "sha256": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+        "size": 6355277
+      },
+      {
+        "file": "tokens.txt",
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/tokens.txt",
+        "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+        "size": 93939
+      }
+    ],
+    "english_only": false,
+    "speed": "Fastest",
+    "accuracy": "Best",
+    "notes": "Very fast and accurate on an ordinary laptop. English and 24 other European languages.",
+    "license": "CC-BY-4.0 (NVIDIA Parakeet; sherpa-onnx export)"
+  },
+  {
     "id": "qwen2.5-1.5b-instruct-q4_k_m",
     "name": "Qwen2.5 1.5B (AI tidy-up)",
     "engine": "llama",

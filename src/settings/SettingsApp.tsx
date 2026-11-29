@@ -14,11 +14,13 @@ import { History } from "./History";
 import { HotkeyField } from "./HotkeyField";
 import { Models } from "./Models";
 import { Snippets } from "./Snippets";
+import { Styles } from "./Styles";
 import { Section, Select, Tabs, Toggle } from "./ui";
 
-type Tab = "settings" | "dictionary" | "snippets" | "history";
+type Tab = "settings" | "styles" | "dictionary" | "snippets" | "history";
 const TABS: { value: Tab; label: string }[] = [
   { value: "settings", label: "Settings" },
+  { value: "styles", label: "Styles" },
   { value: "dictionary", label: "Dictionary" },
   { value: "snippets", label: "Snippets" },
   { value: "history", label: "History" },
@@ -89,6 +91,7 @@ export function SettingsApp() {
   const [saveError, setSaveError] = useState("");
   const [last, setLast] = useState<DictationResult | null>(null);
   const [tab, setTab] = useState<Tab>("settings");
+  const [fixRequest, setFixRequest] = useState(0);
 
   const refresh = useCallback(() => {
     api.overview().then(setOverview);
@@ -105,6 +108,10 @@ export function SettingsApp() {
         setProgress((p) => ({ ...p, [e.payload.id]: e.payload })),
       ),
       listen<DictationResult>("dictation-result", (e) => setLast(e.payload)),
+      listen("fix-last", () => {
+        setTab("history");
+        setFixRequest((n) => n + 1);
+      }),
     ];
     const onFocus = () => refresh();
     window.addEventListener("focus", onFocus);
@@ -154,10 +161,17 @@ export function SettingsApp() {
 
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
-      {tab === "dictionary" && <Dictionary />}
+      {tab === "styles" && <Styles settings={settings} update={update} />}
+      {tab === "dictionary" && (
+        <Dictionary learn={settings.learn_words} onLearnChange={(learn_words) => update({ learn_words })} />
+      )}
       {tab === "snippets" && <Snippets />}
       {tab === "history" && (
-        <History keep={settings.history_keep} onKeepChange={(history_keep) => update({ history_keep })} />
+        <History
+          keep={settings.history_keep}
+          onKeepChange={(history_keep) => update({ history_keep })}
+          fixRequest={fixRequest}
+        />
       )}
 
       {tab === "settings" && (
@@ -179,12 +193,55 @@ export function SettingsApp() {
         hint={
           <>
             <strong>Hold</strong> the shortcut while you speak, then let go. Or <strong>tap</strong> it once to talk
-            hands-free, and tap again when you're done.
+            hands-free.
           </>
         }
       >
-        <HotkeyField value={settings.hotkey} onChange={(hotkey) => update({ hotkey })} />
+        <HotkeyField name="dictation shortcut" value={settings.hotkey} onChange={(hotkey) => update({ hotkey })} />
         {saveError && <p className="mt-2 text-sm text-red-700 dark:text-red-300">{saveError}</p>}
+        <Toggle
+          label="Hands-free stops when I pause"
+          description="After you tap the shortcut, a pause of a couple of seconds finishes the dictation. Off: tap again to finish."
+          checked={settings.auto_stop}
+          onChange={(auto_stop) => update({ auto_stop })}
+        />
+      </Section>
+
+      <Section
+        title="Command mode"
+        hint={
+          <>
+            Select some text in any app, <strong>hold</strong> this shortcut and say what to do, such as{" "}
+            <em>"make this shorter"</em>, <em>"turn this into bullet points"</em> or <em>"translate to Spanish"</em>.
+            The AI model rewrites it in place. Press Ctrl+Z in that app to undo.
+          </>
+        }
+      >
+        <Toggle
+          label="Use command mode"
+          description={
+            llm.state === "ready"
+              ? "Uses the built-in AI model. Longer text takes a few seconds."
+              : "Needs the built-in AI model (see AI tidy-up below)."
+          }
+          checked={settings.command_mode}
+          onChange={(command_mode) => update({ command_mode })}
+        />
+        {settings.command_mode && (
+          <>
+            <HotkeyField
+              name="command shortcut"
+              value={settings.command_hotkey}
+              onChange={(command_hotkey) => update({ command_hotkey })}
+            />
+            {saveError && <p className="mt-2 text-sm text-red-700 dark:text-red-300">{saveError}</p>}
+            {overview.hotkey_error && !saveError && (
+              <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+                {overview.hotkey_error} Choose another shortcut with Change.
+              </p>
+            )}
+          </>
+        )}
       </Section>
 
       <Section
@@ -322,6 +379,7 @@ export function SettingsApp() {
             Last dictation: {(last.audio_ms / 1000).toFixed(1)} s of speech, ready in{" "}
             {(last.total_ms / 1000).toFixed(2)} s{last.ai ? ` (AI tidy-up ${(last.ai_ms / 1000).toFixed(2)} s)` : ""}
             {last.app ? ` · into ${last.app}` : ""}
+            {last.style !== "normal" ? ` (${last.style} style)` : ""}
           </p>
         )}
       </Section>
