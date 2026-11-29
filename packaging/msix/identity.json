@@ -6,8 +6,8 @@
     "publisherDisplayName": "Spenmanship (test build)"
   },
   "store": {
-    "identityName": "FILL-IN-FROM-PARTNER-CENTER",
-    "publisher": "FILL-IN-FROM-PARTNER-CENTER",
-    "publisherDisplayName": "FILL-IN-FROM-PARTNER-CENTER"
+    "identityName": "10xTrav.Spenmanship",
+    "publisher": "CN=149EC30A-47D8-4609-A043-7C8107668991",
+    "publisherDisplayName": "10xTrav"
   }
 }

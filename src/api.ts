@@ -4,6 +4,13 @@ export type Tier = "lite" | "balanced" | "max";
 export type InsertMethod = "paste" | "type";
 export type EmailFormatting = "auto" | "always" | "off";
 export type HistoryKeep = "forever" | "days30" | "days7" | "off";
+export type Style = "normal" | "casual" | "formal" | "raw";
+export type LearnWords = "suggest" | "auto_add" | "off";
+
+export interface AppStyle {
+  app: string;
+  style: Style;
+}
 
 export interface Settings {
   hotkey: string;
@@ -21,6 +28,12 @@ export interface Settings {
   ai_tidy: boolean | null;
   llm_model: string | null;
   history_keep: HistoryKeep;
+  app_styles_on: boolean;
+  app_styles: AppStyle[];
+  auto_stop: boolean;
+  command_mode: boolean;
+  command_hotkey: string;
+  learn_words: LearnWords;
   first_run_done: boolean;
 }
 
@@ -72,6 +85,7 @@ export interface Overview {
   llm: EngineStatus;
   microphones: Microphone[];
   models_dir: string;
+  hotkey_error: string | null;
 }
 
 export interface DownloadProgress {
@@ -88,6 +102,7 @@ export interface DictationResult {
   stt_ms: number;
   ai_ms: number;
   ai: boolean;
+  style: Style;
   total_ms: number;
 }
 
@@ -114,6 +129,16 @@ export interface HistoryItem {
   ai: boolean;
 }
 
+export interface Suggestion {
+  phrase: string;
+  sounds_like: string;
+}
+
+export interface FixResult {
+  suggestions: Suggestion[];
+  added: Suggestion[];
+}
+
 export interface IndicatorState {
   state: "listening" | "hands_free" | "processing" | "done" | "error";
   message: string;
@@ -136,6 +161,10 @@ export const api = {
   searchHistory: (query: string) => invoke<HistoryItem[]>("search_history", { query }),
   deleteHistory: (id: number) => invoke<void>("delete_history", { id }),
   clearHistory: () => invoke<void>("clear_history"),
+  fixDictation: (id: number, text: string) => invoke<FixResult>("fix_dictation", { id, text }),
+  learnWord: (phrase: string, soundsLike: string) => invoke<void>("learn_word", { phrase, soundsLike }),
+  recentApps: () => invoke<string[]>("recent_apps"),
+  defaultAppStyles: () => invoke<AppStyle[]>("default_app_styles"),
 };
 
 export function formatBytes(n: number): string {

@@ -4,7 +4,8 @@ use crate::audio::{self, InputDevice};
 use crate::dictation;
 use crate::hardware::Hardware;
 use crate::models::{self, ModelInfo};
-use crate::settings::Settings;
+use crate::learn::{self, Suggestion};
+use crate::settings::{LearnWords, Settings};
 use crate::state::{AppState, EngineStatus};
 use crate::store::{DictionaryWord, HistoryItem, Snippet};
 use serde::Serialize;
@@ -32,6 +33,8 @@ pub struct Overview {
     pub llm: EngineStatus,
     pub microphones: Vec<InputDevice>,
     pub models_dir: String,
+    /// A shortcut that couldn't be registered at startup.
+    pub hotkey_error: Option<String>,
 }
 
 fn model_entries(state: &AppState) -> Vec<ModelEntry> {
@@ -54,14 +57,17 @@ fn err(e: anyhow::Error) -> String {
 
 #[tauri::command]
 pub fn get_overview(state: State<'_, AppState>) -> Overview {
+    let microphones = audio::list_input_devices();
+    log::debug!("found {} microphones", microphones.len());
     Overview {
         settings: state.settings.read().clone(),
         hardware: state.hardware.clone(),
         models: model_entries(&state),
         engine: state.engine_status.read().clone(),
         llm: state.llm_status.read().clone(),
-        microphones: audio::list_input_devices(),
+        microphones,
         models_dir: state.models_dir.display().to_string(),
+        hotkey_error: state.hotkey_error.read().clone(),
     }
 }
 
@@ -73,18 +79,22 @@ pub fn list_microphones() -> Vec<InputDevice> {
 #[tauri::command]
 pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
     let old = state.settings.read().clone();
-    if settings.hotkey != old.hotkey {
-        if let Err(e) = crate::register_hotkey(&app, &settings.hotkey) {
-            let _ = crate::register_hotkey(&app, &old.hotkey);
+    let keys_changed = settings.hotkey != old.hotkey
+        || settings.command_hotkey != old.command_hotkey
+        || settings.command_mode != old.command_mode;
+    if keys_changed {
+        if let Err(e) = crate::register_hotkeys(&app, &settings) {
+            let _ = crate::register_hotkeys(&app, &old);
             return Err(err(e));
         }
+        *state.hotkey_error.write() = None;
     }
     settings.save(&state.data_dir).map_err(|e| format!("Could not save settings: {e:#}"))?;
     *state.settings.write() = settings.clone();
     if settings.model != old.model {
         dictation::load_engine(&app);
     }
-    if settings.ai_tidy != old.ai_tidy || settings.llm_model != old.llm_model {
+    if settings.ai_tidy != old.ai_tidy || settings.llm_model != old.llm_model || settings.command_mode != old.command_mode {
         dictation::load_llm(&app);
     }
     if settings.history_keep != old.history_keep {
@@ -260,6 +270,54 @@ pub fn search_history(state: State<'_, AppState>, query: String) -> Result<Vec<H
 #[tauri::command]
 pub fn delete_history(state: State<'_, AppState>, id: i64) -> Result<(), String> {
     state.store.delete_history(id).map_err(err)
+}
+
+// ---- Learning from corrections -------------------------------------------------
+
+#[derive(Serialize)]
+pub struct FixResult {
+    /// Dictionary entries to offer the user.
+    pub suggestions: Vec<Suggestion>,
+    /// Entries already added (when set to add without asking).
+    pub added: Vec<Suggestion>,
+}
+
+/// Save the user's corrected version of a dictation and learn from it.
+#[tauri::command]
+pub fn fix_dictation(state: State<'_, AppState>, id: i64, text: String) -> Result<FixResult, String> {
+    let item = state.store.history_item(id).map_err(err)?.ok_or("That dictation is no longer in History")?;
+    state.store.update_history_text(id, text.trim_end()).map_err(err)?;
+    let learn = state.settings.read().learn_words;
+    if learn == LearnWords::Off {
+        return Ok(FixResult { suggestions: vec![], added: vec![] });
+    }
+    let dictionary = state.store.dictionary().map_err(err)?;
+    let found = learn::suggest(&item.text, &text, &dictionary);
+    if learn == LearnWords::AutoAdd {
+        for s in &found {
+            state.store.learn_word(&s.phrase, &s.sounds_like).map_err(err)?;
+        }
+        return Ok(FixResult { suggestions: vec![], added: found });
+    }
+    Ok(FixResult { suggestions: found, added: vec![] })
+}
+
+/// Accept a suggested dictionary entry.
+#[tauri::command]
+pub fn learn_word(state: State<'_, AppState>, phrase: String, sounds_like: String) -> Result<(), String> {
+    state.store.learn_word(&phrase, &sounds_like).map_err(err)
+}
+
+// ---- Styles --------------------------------------------------------------------
+
+#[tauri::command]
+pub fn recent_apps(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    state.store.recent_apps(30).map_err(err)
+}
+
+#[tauri::command]
+pub fn default_app_styles() -> Vec<crate::styles::AppStyle> {
+    crate::styles::default_app_styles()
 }
 
 #[tauri::command]

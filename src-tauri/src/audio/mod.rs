@@ -1,5 +1,6 @@
 //! Microphone capture. Audio is collected in memory only and never written to disk.
 
+pub mod autostop;
 pub mod process;
 pub mod resample;
 

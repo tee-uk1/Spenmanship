@@ -138,6 +138,41 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    pub fn history_item(&self, id: i64) -> Result<Option<HistoryItem>> {
+        let c = self.conn.lock();
+        let mut stmt =
+            c.prepare("SELECT id, created_at, app, raw, text, audio_ms, total_ms, ai FROM history WHERE id = ?1")?;
+        let mut rows = stmt.query_map([id], |r| {
+            Ok(HistoryItem {
+                id: r.get(0)?,
+                created_at: r.get(1)?,
+                app: r.get(2)?,
+                raw: r.get(3)?,
+                text: r.get(4)?,
+                audio_ms: r.get(5)?,
+                total_ms: r.get(6)?,
+                ai: r.get(7)?,
+            })
+        })?;
+        Ok(rows.next().transpose()?)
+    }
+
+    /// Save the user's corrected version of a dictation.
+    pub fn update_history_text(&self, id: i64, text: &str) -> Result<()> {
+        self.conn.lock().execute("UPDATE history SET text = ?2 WHERE id = ?1", params![id, text])?;
+        Ok(())
+    }
+
+    /// Apps dictated into recently, most used first (for the Styles screen).
+    pub fn recent_apps(&self, limit: usize) -> Result<Vec<String>> {
+        let c = self.conn.lock();
+        let mut stmt = c.prepare(
+            "SELECT app FROM history WHERE app <> '' GROUP BY app ORDER BY COUNT(*) DESC, MAX(created_at) DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn delete_history(&self, id: i64) -> Result<()> {
         self.conn.lock().execute("DELETE FROM history WHERE id = ?1", [id])?;
         Ok(())
@@ -176,6 +211,18 @@ impl Store {
             params![phrase, sounds_like],
         )?;
         Ok(())
+    }
+
+    /// Add a word, or add to its "sounds like" list if it's already there
+    /// (used when learning from corrections, so nothing the user typed is lost).
+    pub fn learn_word(&self, phrase: &str, sounds_like: &str) -> Result<()> {
+        let existing = self
+            .dictionary()?
+            .into_iter()
+            .find(|w| w.phrase.eq_ignore_ascii_case(phrase.trim()))
+            .map(|w| w.sounds_like)
+            .unwrap_or_default();
+        self.add_word(phrase, &crate::learn::merge_sounds_like(&existing, sounds_like))
     }
 
     pub fn delete_word(&self, id: i64) -> Result<()> {
@@ -233,6 +280,7 @@ mod tests {
         // % is matched literally, not as a wildcard.
         assert_eq!(s.search_history("100%", 10).unwrap().len(), 1);
         assert_eq!(s.search_history("notepad", 10).unwrap().len(), 2);
+        assert_eq!(s.recent_apps(5).unwrap(), vec!["notepad.exe".to_string()]);
         s.delete_history(id).unwrap();
         assert_eq!(s.search_history("", 10).unwrap().len(), 1);
         s.prune_history(Some(0)).unwrap();
@@ -258,6 +306,26 @@ mod tests {
         assert_eq!(words[0].phrase, "siobhan");
         assert_eq!(words[0].sounds_like, "shivon");
         assert!(s.add_word("  ", "").is_err());
+    }
+
+    #[test]
+    fn learning_a_word_keeps_its_old_mishearings() {
+        let s = Store::in_memory().unwrap();
+        s.add_word("Siobhan", "shivawn").unwrap();
+        s.learn_word("Siobhan", "chevorn").unwrap();
+        s.learn_word("Niamh", "").unwrap();
+        let words = s.dictionary().unwrap();
+        assert_eq!(words[1].sounds_like, "shivawn, chevorn");
+        assert_eq!(words[0].phrase, "Niamh");
+    }
+
+    #[test]
+    fn corrected_history_is_saved() {
+        let s = Store::in_memory().unwrap();
+        let id = s.add_history(&entry("Ask chevorn")).unwrap();
+        s.update_history_text(id, "Ask Siobhan").unwrap();
+        assert_eq!(s.history_item(id).unwrap().unwrap().text, "Ask Siobhan");
+        assert!(s.history_item(id + 1).unwrap().is_none());
     }
 
     #[test]

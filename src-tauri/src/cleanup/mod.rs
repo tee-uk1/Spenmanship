@@ -61,6 +61,11 @@ static RE_QUESTION: Lazy<Regex> =
 static RE_EXCLAIM: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)[\s,.;:]*\bexclamation (?:mark|point)\b[,.;:!]*").unwrap());
 
+/// A filler between commas mid-sentence: "the report is, uh, finished" -> "the
+/// report is finished". "ah" only counts here, since "Ah, I see" is real.
+static RE_COMMA_FILLER: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i),\s*(?:u+m+|u+h+|uhm+|e+rm+|e+r|a+h+|hmm+|mm+|like|you know)\s*,\s*").unwrap()
+});
 static RE_FILLER: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)\b(?:u+m+|u+h+|uhm+|e+rm+|e+r|hmm+|mm+)\b[,.]?").unwrap());
 static RE_YOU_KNOW: Lazy<Regex> =
@@ -126,7 +131,8 @@ fn apply_spoken_commands(t: &str) -> String {
 }
 
 fn remove_fillers(t: &str) -> String {
-    let t = RE_FILLER.replace_all(t, "");
+    let t = RE_COMMA_FILLER.replace_all(t, " ");
+    let t = RE_FILLER.replace_all(&t, "");
     let t = RE_YOU_KNOW.replace_all(&t, "$1");
     let t = RE_COMMA_LIKE.replace_all(&t, ",");
     t.into_owned()
@@ -216,10 +222,12 @@ mod tests {
 
     #[test]
     fn removes_fillers() {
-        assert_eq!(clean("Um, I think, uh, we should go.", ALL), "I think, we should go.");
-        assert_eq!(clean("So, you know, it works.", ALL), "So, it works.");
+        assert_eq!(clean("Um, I think, uh, we should go.", ALL), "I think we should go.");
+        assert_eq!(clean("So, you know, it works.", ALL), "So it works.");
         assert_eq!(clean("I like this plan.", ALL), "I like this plan.");
-        assert_eq!(clean("It was, like, huge.", ALL), "It was, huge.");
+        assert_eq!(clean("It was, like, huge.", ALL), "It was huge.");
+        assert_eq!(clean("So the report is, ah, finished.", ALL), "So the report is finished.");
+        assert_eq!(clean("Ah, I see. Uh, ok.", ALL), "Ah, I see. Ok.");
     }
 
     #[test]
