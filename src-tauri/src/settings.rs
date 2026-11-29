@@ -29,6 +29,29 @@ pub enum EmailFormatting {
     Off,
 }
 
+/// How long dictations are kept in History.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryKeep {
+    Forever,
+    Days30,
+    Days7,
+    /// Don't save dictations at all.
+    Off,
+}
+
+impl HistoryKeep {
+    /// Days to keep, or `None` for forever. `Some(0)` means keep nothing.
+    pub fn days(self) -> Option<i64> {
+        match self {
+            HistoryKeep::Forever => None,
+            HistoryKeep::Days30 => Some(30),
+            HistoryKeep::Days7 => Some(7),
+            HistoryKeep::Off => Some(0),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -50,6 +73,12 @@ pub struct Settings {
     pub trailing_space: bool,
     /// Ask Whisper to be more thorough (beam search). Slower, a little more accurate.
     pub accurate_decoding: bool,
+    /// AI tidy-up with the built-in language model. `None` until first start,
+    /// when it's switched on unless the PC is in the Lite tier.
+    pub ai_tidy: Option<bool>,
+    /// Id of the AI tidy-up model from the model registry.
+    pub llm_model: Option<String>,
+    pub history_keep: HistoryKeep,
     pub first_run_done: bool,
 }
 
@@ -68,6 +97,9 @@ impl Default for Settings {
             pause_paragraphs: true,
             trailing_space: true,
             accurate_decoding: false,
+            ai_tidy: None,
+            llm_model: None,
+            history_keep: HistoryKeep::Days30,
             first_run_done: false,
         }
     }

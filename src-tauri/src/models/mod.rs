@@ -40,14 +40,55 @@ pub fn find(id: &str) -> Option<&'static ModelInfo> {
     REGISTRY.iter().find(|m| m.id == id)
 }
 
+impl ModelInfo {
+    /// An AI (language) model for the tidy-up, rather than a speech model.
+    pub fn is_llm(&self) -> bool {
+        self.engine == "llama"
+    }
+}
+
+/// Speech models only.
+pub fn speech_models() -> impl Iterator<Item = &'static ModelInfo> {
+    REGISTRY.iter().filter(|m| !m.is_llm())
+}
+
+/// AI tidy-up models only.
+pub fn llm_models() -> impl Iterator<Item = &'static ModelInfo> {
+    REGISTRY.iter().filter(|m| m.is_llm())
+}
+
+/// Where a downloaded model is (or would be) saved.
 pub fn model_path(models_dir: &Path, model: &ModelInfo) -> PathBuf {
     models_dir.join(&model.file)
 }
 
+/// Models that ship with the app sit in a `models` folder next to spenmanship.exe.
+fn bundled_dir() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join("models"))
+}
+
+fn complete(path: &Path, model: &ModelInfo) -> bool {
+    std::fs::metadata(path).map(|m| m.len() == model.size).unwrap_or(false)
+}
+
+/// True when the model came with the app (it can't be deleted from inside it).
+pub fn is_bundled(model: &ModelInfo) -> bool {
+    bundled_dir().is_some_and(|d| complete(&d.join(&model.file), model))
+}
+
+/// The model file to load: a download if there is one, otherwise the copy that
+/// shipped with the app.
+pub fn locate(models_dir: &Path, model: &ModelInfo) -> Option<PathBuf> {
+    let downloaded = model_path(models_dir, model);
+    if complete(&downloaded, model) {
+        return Some(downloaded);
+    }
+    let bundled = bundled_dir()?.join(&model.file);
+    complete(&bundled, model).then_some(bundled)
+}
+
 pub fn is_installed(models_dir: &Path, model: &ModelInfo) -> bool {
-    std::fs::metadata(model_path(models_dir, model))
-        .map(|m| m.len() == model.size)
-        .unwrap_or(false)
+    locate(models_dir, model).is_some()
 }
 
 pub fn delete(models_dir: &Path, model: &ModelInfo) -> Result<()> {

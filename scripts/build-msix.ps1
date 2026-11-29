@@ -58,6 +58,23 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $stage 'Assets') | Out-Null
 Copy-Item $exe $stage
 
+# The AI engine (llama.cpp) is built as DLLs that must sit next to the exe.
+$dlls = Get-ChildItem (Split-Path $exe) -Filter '*.dll' | Where-Object { $_.Name -match '^(llama|ggml)' }
+if (-not ($dlls | Where-Object Name -eq 'llama.dll')) { throw 'llama.dll is missing from the release build.' }
+$dlls | Copy-Item -Destination $stage
+
+# Models that ship inside the package (spenmanship.exe looks in .\models).
+& (Join-Path $PSScriptRoot 'fetch-bundled-models.ps1')
+if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw 'Could not get the bundled models.' }
+$modelsOut = Join-Path $stage 'models'
+New-Item -ItemType Directory -Force $modelsOut | Out-Null
+Get-ChildItem (Join-Path $root 'src-tauri\target\bundled-models') -File | Where-Object { $_.Extension -ne '.part' } |
+    Copy-Item -Destination $modelsOut
+
+# Licence texts the bundled models and engine require us to ship.
+Copy-Item (Join-Path $root 'packaging\licenses') (Join-Path $stage 'licenses') -Recurse
+Copy-Item (Join-Path $root 'THIRD_PARTY_LICENSES.md'), (Join-Path $root 'LICENSE') (Join-Path $stage 'licenses')
+
 $icons = Join-Path $root 'src-tauri\icons'
 foreach ($logo in 'StoreLogo', 'Square44x44Logo', 'Square71x71Logo', 'Square150x150Logo') {
     Copy-Item (Join-Path $icons "$logo.png") (Join-Path $stage 'Assets')
