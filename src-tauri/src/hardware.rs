@@ -12,6 +12,8 @@ pub struct Hardware {
     pub gpu_build: bool,
     pub tier: Tier,
     pub recommended_model: String,
+    /// AI tidy-up model suggested for this PC.
+    pub recommended_llm: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -43,7 +45,11 @@ pub fn detect() -> Hardware {
     }
     .to_string();
 
-    Hardware { ram_gb, cpu_threads, gpus, gpu_build, tier, recommended_model }
+    // The 1.5B model needs ~1.5 GB of memory; on small machines use the 0.5B one.
+    let recommended_llm =
+        if ram_gb < 12.0 { "qwen2.5-0.5b-instruct-q4_k_m" } else { "qwen2.5-1.5b-instruct-q4_k_m" }.to_string();
+
+    Hardware { ram_gb, cpu_threads, gpus, gpu_build, tier, recommended_model, recommended_llm }
 }
 
 #[cfg(windows)]

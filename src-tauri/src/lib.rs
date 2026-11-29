@@ -8,9 +8,12 @@ mod dictation;
 pub mod hardware;
 mod indicator;
 pub mod insert;
+pub mod llm;
 pub mod models;
+pub mod personal;
 pub mod settings;
 mod state;
+pub mod store;
 pub mod stt;
 
 use state::AppState;
@@ -59,14 +62,24 @@ pub fn run() {
                 if s.tier.is_none() {
                     s.tier = Some(state.hardware.tier);
                 }
-                // If no model is chosen yet but one is already downloaded, use it.
+                // If no model is chosen yet but one is installed (downloaded or
+                // shipped with the app), use it. Prefer the one recommended for this PC.
+                let pick = |models: &mut dyn Iterator<Item = &'static models::ModelInfo>, recommended: &str| {
+                    let installed: Vec<_> = models.filter(|m| models::is_installed(&state.models_dir, m)).collect();
+                    installed.iter().find(|m| m.id == recommended).or(installed.first()).map(|m| m.id.clone())
+                };
                 if s.model.is_none() {
-                    s.model = models::registry()
-                        .iter()
-                        .find(|m| models::is_installed(&state.models_dir, m))
-                        .map(|m| m.id.clone());
+                    s.model = pick(&mut models::speech_models(), &state.hardware.recommended_model);
+                }
+                if s.llm_model.is_none() {
+                    s.llm_model = pick(&mut models::llm_models(), &state.hardware.recommended_llm);
+                }
+                // AI tidy-up starts on, except on low-memory PCs (spec §1.5, Lite tier).
+                if s.ai_tidy.is_none() {
+                    s.ai_tidy = Some(state.hardware.tier != settings::Tier::Lite);
                 }
                 let _ = s.save(&state.data_dir);
+                let _ = state.store.prune_history(s.history_keep.days());
             }
             let hotkey = state.settings.read().hotkey.clone();
             let needs_setup = {
@@ -81,6 +94,7 @@ pub fn run() {
             }
             indicator::setup(&handle);
             dictation::load_engine(&handle);
+            dictation::load_llm(&handle);
 
             // Tray icon
             let open = MenuItem::with_id(app, "open", "Open Spenmanship", true, None::<&str>)?;
@@ -125,6 +139,15 @@ pub fn run() {
             commands::cancel_download,
             commands::delete_model,
             commands::select_model,
+            commands::list_dictionary,
+            commands::add_dictionary_word,
+            commands::delete_dictionary_word,
+            commands::list_snippets,
+            commands::add_snippet,
+            commands::delete_snippet,
+            commands::search_history,
+            commands::delete_history,
+            commands::clear_history,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spenmanship");

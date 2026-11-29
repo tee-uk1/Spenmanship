@@ -8,7 +8,7 @@ The Store version is an MSIX package. Microsoft signs it, so it installs without
 npm run msix
 ```
 
-This builds the release app and makes `src-tauri\target\msix\Spenmanship_<version>_x64_test.msix`, signed with a test certificate made on your PC. To install it:
+This builds the release app, fetches the models that ship inside the package (Whisper Small English and the Qwen2.5 1.5B AI model, about 1.3 GB, checked against their SHA-256; see `scripts/fetch-bundled-models.ps1`), and makes `src-tauri\target\msix\Spenmanship_<version>_x64_test.msix`, signed with a test certificate made on your PC. To install it:
 
 1. Once only, in an **administrator** PowerShell, trust the test certificate:
    ```powershell

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type Tier = "lite" | "balanced" | "max";
 export type InsertMethod = "paste" | "type";
 export type EmailFormatting = "auto" | "always" | "off";
+export type HistoryKeep = "forever" | "days30" | "days7" | "off";
 
 export interface Settings {
   hotkey: string;
@@ -17,6 +18,9 @@ export interface Settings {
   pause_paragraphs: boolean;
   trailing_space: boolean;
   accurate_decoding: boolean;
+  ai_tidy: boolean | null;
+  llm_model: string | null;
+  history_keep: HistoryKeep;
   first_run_done: boolean;
 }
 
@@ -32,6 +36,7 @@ export interface ModelEntry {
   notes: string;
   license: string;
   installed: boolean;
+  bundled: boolean;
   downloading: boolean;
   recommended: boolean;
 }
@@ -43,10 +48,12 @@ export interface Hardware {
   gpu_build: boolean;
   tier: Tier;
   recommended_model: string;
+  recommended_llm: string;
 }
 
 export type EngineStatus =
   | { state: "no_model" }
+  | { state: "off" }
   | { state: "loading"; detail: string }
   | { state: "ready"; detail: string }
   | { state: "error"; detail: string };
@@ -62,6 +69,7 @@ export interface Overview {
   hardware: Hardware;
   models: ModelEntry[];
   engine: EngineStatus;
+  llm: EngineStatus;
   microphones: Microphone[];
   models_dir: string;
 }
@@ -78,7 +86,32 @@ export interface DictationResult {
   app: string;
   audio_ms: number;
   stt_ms: number;
+  ai_ms: number;
+  ai: boolean;
   total_ms: number;
+}
+
+export interface DictionaryWord {
+  id: number;
+  phrase: string;
+  sounds_like: string;
+}
+
+export interface Snippet {
+  id: number;
+  trigger: string;
+  body: string;
+}
+
+export interface HistoryItem {
+  id: number;
+  created_at: number;
+  app: string;
+  raw: string;
+  text: string;
+  audio_ms: number;
+  total_ms: number;
+  ai: boolean;
 }
 
 export interface IndicatorState {
@@ -93,6 +126,16 @@ export const api = {
   cancelDownload: (id: string) => invoke<void>("cancel_download", { id }),
   deleteModel: (id: string) => invoke<void>("delete_model", { id }),
   selectModel: (id: string) => invoke<void>("select_model", { id }),
+  dictionary: () => invoke<DictionaryWord[]>("list_dictionary"),
+  addWord: (phrase: string, soundsLike: string) =>
+    invoke<DictionaryWord[]>("add_dictionary_word", { phrase, soundsLike }),
+  deleteWord: (id: number) => invoke<DictionaryWord[]>("delete_dictionary_word", { id }),
+  snippets: () => invoke<Snippet[]>("list_snippets"),
+  addSnippet: (trigger: string, body: string) => invoke<Snippet[]>("add_snippet", { trigger, body }),
+  deleteSnippet: (id: number) => invoke<Snippet[]>("delete_snippet", { id }),
+  searchHistory: (query: string) => invoke<HistoryItem[]>("search_history", { query }),
+  deleteHistory: (id: number) => invoke<void>("delete_history", { id }),
+  clearHistory: () => invoke<void>("clear_history"),
 };
 
 export function formatBytes(n: number): string {
