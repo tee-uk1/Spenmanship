@@ -1,0 +1,30 @@
+{
+  "name": "spenmanship",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "tauri": "tauri",
+    "app": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-build-env.ps1 npx tauri dev",
+    "app:gpu": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-build-env.ps1 npx tauri dev --features gpu",
+    "test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-build-env.ps1 cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "vite": "^7"
+  }
+}
