@@ -16,10 +16,12 @@ This builds the release app, fetches the models that ship inside the package (Wh
    ```
 2. Install it (a normal PowerShell is fine):
    ```powershell
-   Add-AppxPackage src-tauri\target\msix\Spenmanship_0.1.0.0_x64_test.msix
+   Add-AppxPackage src-tauri\target\msix\Spenmanship_<version>.0_x64_test.msix
    ```
 
-Spenmanship then appears in the Start menu. Check that the shortcut, dictation, the tray icon and model downloads work. Uninstall it from Settings > Apps before installing a Store build.
+Spenmanship then appears in the Start menu. Check that the shortcut, dictation, the tray icon and model downloads work. Sign out and back in to check it starts with Windows (the tray icon appears by itself). Uninstall it from Settings > Apps before installing a Store build.
+
+The tile and taskbar icons come from `packaging/msix/Assets/`. After changing the app icon, run `scripts\render-msix-assets.ps1` and commit the new PNGs. The build indexes them into `resources.pri`; without that file Windows shows a small icon on a coloured square.
 
 On a PC that has already run the development build, the packaged app should find your existing settings and downloaded models in `%LOCALAPPDATA%\app.spenmanship.desktop` (Windows lets packaged apps use AppData folders that already exist). On a new PC it starts with first-run setup and keeps everything in its private package folder.
 
@@ -63,4 +65,20 @@ Submit. Certification usually takes a few days.
 
 ## Updates
 
-Raise `version` in `src-tauri/tauri.conf.json` (and `package.json` / `Cargo.toml` to match), run `npm run msix:store` again, and upload the new package in a new submission. The Store updates everyone automatically.
+1. Raise `version` in `src-tauri/tauri.conf.json` (and `package.json` / `Cargo.toml` to match). Add the update's "What's new" text to [store-listing.md](store-listing.md).
+2. Build and test it with `npm run msix`, then build the Store package with `npm run msix:store`.
+3. In Partner Center, open the app and click **Update**. This copies the last submission.
+   - Under **Packages**, upload the new `_store.msix`, wait for its green check, and remove the old package.
+   - Under **Store listings**, paste the new "What's new" text.
+   - Submit. You can't send an update while an earlier submission is still in certification.
+4. If [PRIVACY.md](../PRIVACY.md) changed, update the public copy: `gh gist edit 8738e5f1ea5f72f48aa45306ba51f7ce`.
+5. Tag the commit you built from, for example `git tag v0.1.2` then `git push origin v0.1.2`.
+
+The Store updates everyone automatically, downloading only the parts of the package that changed.
+
+## Releases
+
+| Version | Submitted | Git tag |
+|---|---|---|
+| 0.1.1 | 30 November 2026 | `v0.1.1` |
+| 0.1.0 | 29 November 2026 | `v0.1.0` |
