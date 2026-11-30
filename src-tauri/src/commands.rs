@@ -308,6 +308,21 @@ pub fn learn_word(state: State<'_, AppState>, phrase: String, sounds_like: Strin
     state.store.learn_word(&phrase, &sounds_like).map_err(err)
 }
 
+// ---- Start with Windows ------------------------------------------------------------
+
+// Async so the WinRT calls run off the main thread.
+#[tauri::command]
+pub async fn get_startup() -> crate::startup::StartupState {
+    tauri::async_runtime::spawn_blocking(crate::startup::state).await.unwrap_or(crate::startup::StartupState::Unavailable)
+}
+
+#[tauri::command]
+pub async fn set_startup(on: bool) -> crate::startup::StartupState {
+    tauri::async_runtime::spawn_blocking(move || crate::startup::set(on))
+        .await
+        .unwrap_or(crate::startup::StartupState::Unavailable)
+}
+
 // ---- Styles --------------------------------------------------------------------
 
 #[tauri::command]

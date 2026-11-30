@@ -24,6 +24,7 @@ $sdkBin = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Director
     Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (-not $sdkBin) { throw 'makeappx.exe not found. Install the Windows 10/11 SDK (it comes with the Visual Studio C++ Build Tools).' }
 $makeappx = Join-Path $sdkBin.FullName 'x64\makeappx.exe'
+$makepri = Join-Path $sdkBin.FullName 'x64\makepri.exe'
 $signtool = Join-Path $sdkBin.FullName 'x64\signtool.exe'
 
 # --- Version and identity --------------------------------------------------------
@@ -79,10 +80,12 @@ Get-ChildItem (Join-Path $root 'src-tauri\target\bundled-models') -File | Where-
 Copy-Item (Join-Path $root 'packaging\licenses') (Join-Path $stage 'licenses') -Recurse
 Copy-Item (Join-Path $root 'THIRD_PARTY_LICENSES.md'), (Join-Path $root 'LICENSE') (Join-Path $stage 'licenses')
 
-$icons = Join-Path $root 'src-tauri\icons'
-foreach ($logo in 'StoreLogo', 'Square44x44Logo', 'Square71x71Logo', 'Square150x150Logo') {
-    Copy-Item (Join-Path $icons "$logo.png") (Join-Path $stage 'Assets')
+# Tile and taskbar icons in every size Windows asks for (made by render-msix-assets.ps1).
+$assets = Join-Path $root 'packaging\msix\Assets'
+if (-not (Test-Path (Join-Path $assets 'Square44x44Logo.targetsize-48_altform-unplated.png'))) {
+    throw 'packaging\msix\Assets is incomplete. Run scripts\render-msix-assets.ps1.'
 }
+Copy-Item (Join-Path $assets '*.png') (Join-Path $stage 'Assets')
 
 $manifest = Get-Content (Join-Path $root 'packaging\msix\AppxManifest.xml') -Raw
 $manifest = $manifest.Replace('{{IDENTITY_NAME}}', [Security.SecurityElement]::Escape($id.identityName))
@@ -90,6 +93,27 @@ $manifest = $manifest.Replace('{{PUBLISHER}}', [Security.SecurityElement]::Escap
 $manifest = $manifest.Replace('{{PUBLISHER_DISPLAY_NAME}}', [Security.SecurityElement]::Escape($id.publisherDisplayName))
 $manifest = $manifest.Replace('{{VERSION}}', $version)
 [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $manifest, (New-Object Text.UTF8Encoding $false))
+
+# --- Resource index (resources.pri) ------------------------------------------------
+# Without it Windows only sees the plain logo files and ignores the sized and
+# unplated variants. Index just the manifest and Assets (in a separate folder with
+# the same layout), so makepri doesn't walk the 1 GB of models.
+$priRoot = Join-Path $out 'pri'
+if (Test-Path $priRoot) { Remove-Item $priRoot -Recurse -Force }
+New-Item -ItemType Directory -Force $priRoot | Out-Null
+Copy-Item (Join-Path $stage 'Assets') (Join-Path $priRoot 'Assets') -Recurse
+Copy-Item (Join-Path $stage 'AppxManifest.xml') $priRoot
+$priConfig = Join-Path $out 'priconfig.xml'
+& $makepri createconfig /cf $priConfig /dq en-GB /pv 10.0.0 /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed (exit $LASTEXITCODE)." }
+# The default config splits scale variants into resources.scale-*.pri for bundles;
+# this is a single package, so keep everything in one resources.pri.
+$cfg = [xml](Get-Content $priConfig -Raw)
+$cfg.SelectNodes('//packaging') | ForEach-Object { [void]$_.ParentNode.RemoveChild($_) }
+$cfg.Save($priConfig)
+& $makepri new /pr $priRoot /cf $priConfig /mn (Join-Path $priRoot 'AppxManifest.xml') /of (Join-Path $stage 'resources.pri') /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "makepri new failed (exit $LASTEXITCODE)." }
+Remove-Item $priRoot -Recurse -Force
 
 # --- Pack ----------------------------------------------------------------------------
 $suffix = if ($Store) { 'store' } else { 'test' }

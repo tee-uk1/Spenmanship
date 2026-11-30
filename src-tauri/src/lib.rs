@@ -13,6 +13,7 @@ pub mod llm;
 pub mod models;
 pub mod personal;
 pub mod settings;
+mod startup;
 mod state;
 pub mod store;
 pub mod styles;
@@ -243,6 +244,8 @@ pub fn run() {
             commands::delete_history,
             commands::clear_history,
             commands::recent_apps,
+            commands::get_startup,
+            commands::set_startup,
             commands::default_app_styles,
             commands::fix_dictation,
             commands::learn_word,
