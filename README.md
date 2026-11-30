@@ -6,19 +6,19 @@ Free, private, offline voice dictation for Windows. Hold a shortcut, speak, let 
 - **Private.** Your voice and text never leave your PC. The only time it goes online is when you press "Download" on a speech model.
 - **Offline.** Once a model is downloaded, it works without internet.
 
-See [SPEC.md](SPEC.md) for the full plan. This is **Phase 1** (the basic dictation app).
+See [SPEC.md](SPEC.md) for the full plan. Phases 1–3 are done, and version 0.1.1 has been submitted to the Microsoft Store (see [docs/microsoft-store.md](docs/microsoft-store.md)).
 
 ---
 
 ## How to run it
 
-You only need to do steps 1â€“3 once.
+You only need to do steps 1–3 once.
 
 ### 1. Turn off Smart App Control (only if Windows blocks the build)
 
 Spenmanship is built on your own PC, and the programs created during the build aren't signed by a company. Windows 11's **Smart App Control** blocks any unsigned program, so the build fails with *"An Application Control policy has blocked this file"*.
 
-To fix it: open **Windows Security** â†’ **App & browser control** â†’ **Smart App Control settings** â†’ choose **Off**.
+To fix it: open **Windows Security** → **App & browser control** → **Smart App Control settings** → choose **Off**.
 
 > On some Windows versions, once Smart App Control is off you can't switch it back on without resetting Windows. Your normal antivirus (Microsoft Defender) keeps working either way.
 
@@ -34,7 +34,7 @@ Open **PowerShell** in the project folder (in File Explorer, open the folder, cl
 powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1
 ```
 
-This installs Rust, the C++ build tools, CMake, LLVM and Node.js if they're missing. Click **Yes** if Windows asks for permission. It can take 10â€“30 minutes the first time.
+This installs Rust, the C++ build tools, CMake, LLVM and Node.js if they're missing. Click **Yes** if Windows asks for permission. It can take 10–30 minutes the first time.
 
 If you have a graphics card and want faster recognition, add `-Gpu` to also install the Vulkan SDK.
 
@@ -60,12 +60,12 @@ Closing the window keeps Spenmanship running in the system tray (bottom-right of
 
 ## Dictating an email
 
-- Start with a greeting: *"Hi Sam, I hope you're wellâ€¦"*. In Outlook and Gmail the greeting goes on its own line automatically.
+- Start with a greeting: *"Hi Sam, I hope you're well…"*. In Outlook and Gmail the greeting goes on its own line automatically.
 - Say **"new paragraph"** to start a new paragraph. Pausing for a second or so after a sentence also works.
-- End with a sign-off: *"â€¦Thanks, Travis."* It goes on its own lines at the bottom.
+- End with a sign-off: *"…Thanks, Travis."* It goes on its own lines at the bottom.
 - Spoken punctuation works too: "comma", "full stop", "question mark", "exclamation mark", "new line".
 - Tap the shortcut instead of holding it to talk hands-free. It stops by itself when you pause for a couple of seconds (or switch that off and tap again to finish).
-- Change your mind mid-sentence and the AI tidy-up keeps only the correction: *"â€¦on Tuesday, no wait, Wednesday"* becomes *"â€¦on Wednesday"*.
+- Change your mind mid-sentence and the AI tidy-up keeps only the correction: *"…on Tuesday, no wait, Wednesday"* becomes *"…on Wednesday"*.
 
 ## AI tidy-up, dictionary and snippets
 
@@ -84,6 +84,8 @@ Closing the window keeps Spenmanship running in the system tray (bottom-right of
 ## Settings
 
 All settings are in the Spenmanship window: shortcut, microphone, language, speech model, AI tidy-up, and how text is tidied. Settings, models, history, the dictionary and snippets are stored in `%LOCALAPPDATA%\app.spenmanship.desktop`. In the Microsoft Store version, Windows keeps them in Spenmanship's private package folder instead (`%LOCALAPPDATA%\Packages\<Spenmanship package>\LocalCache\Local\app.spenmanship.desktop`) and removes them when you uninstall.
+
+The Microsoft Store version also **starts with Windows**, quietly in the tray, so your shortcut works straight after a restart. Switch it off under Settings → Shortcut → **Start with Windows**, or in Windows Settings → Apps → Startup. (The development build doesn't start with Windows.)
 
 ## For developers
 
