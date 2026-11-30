@@ -77,6 +77,8 @@ export interface Microphone {
   is_default: boolean;
 }
 
+export type StartupState = "on" | "off" | "off_by_user" | "on_by_policy" | "off_by_policy" | "unavailable";
+
 export interface Overview {
   settings: Settings;
   hardware: Hardware;
@@ -164,6 +166,8 @@ export const api = {
   fixDictation: (id: number, text: string) => invoke<FixResult>("fix_dictation", { id, text }),
   learnWord: (phrase: string, soundsLike: string) => invoke<void>("learn_word", { phrase, soundsLike }),
   recentApps: () => invoke<string[]>("recent_apps"),
+  startup: () => invoke<StartupState>("get_startup"),
+  setStartup: (on: boolean) => invoke<StartupState>("set_startup", { on }),
   defaultAppStyles: () => invoke<AppStyle[]>("default_app_styles"),
 };
 
