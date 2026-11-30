@@ -49,13 +49,17 @@ Speech recognition uses OpenAI Whisper (included) or NVIDIA Parakeet (optional d
 
 ## What's new in this version
 
-First release.
+Paste the current version's text into Partner Center. Add a new heading at the top for each update.
 
-### 0.1.1 (next update)
+### 0.1.1 (submitted 30 November 2026)
 
 - Starts with Windows: Spenmanship now opens quietly in the tray when you sign in, so your shortcut works straight after a restart. Turn it off in Settings > Shortcut.
 - Sharper icons in the taskbar, Start and Alt+Tab.
 - Dictated text is now also kept out of clipboard manager apps, not just Windows clipboard history and sync.
+
+### 0.1.0 (submitted 29 November 2026)
+
+First release.
 
 ## Features (up to 20, each up to 200 characters)
 
