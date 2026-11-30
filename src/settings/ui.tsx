@@ -18,14 +18,18 @@ export function Toggle({
   description,
   checked,
   onChange,
+  disabled,
 }: {
   label: string;
   description?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-start justify-between gap-4 py-2">
+    <label
+      className={`flex items-start justify-between gap-4 py-2 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+    >
       <span>
         <span className="block text-sm font-medium">{label}</span>
         {description && <span className="block text-sm text-black/60 dark:text-white/60">{description}</span>}
@@ -36,9 +40,10 @@ export function Toggle({
           role="switch"
           className="peer sr-only"
           checked={checked}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
         />
-        <span className="h-6 w-11 rounded-full bg-black/15 transition peer-checked:bg-nib peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-amber-500 dark:bg-white/20" />
+        <span className="h-6 w-11 peer-disabled:opacity-50 rounded-full bg-black/15 transition peer-checked:bg-nib peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-amber-500 dark:bg-white/20" />
         <span className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" />
       </span>
     </label>

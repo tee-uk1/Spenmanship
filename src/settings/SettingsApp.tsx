@@ -8,6 +8,7 @@ import {
   type EngineStatus,
   type Overview,
   type Settings,
+  type StartupState,
 } from "../api";
 import { Dictionary } from "./Dictionary";
 import { History } from "./History";
@@ -81,6 +82,35 @@ function StatusChip({ engine }: { engine: EngineStatus }) {
       {label}
       {engine.state === "ready" && detail ? ` · ${detail}` : ""}
     </span>
+  );
+}
+
+/** "Start with Windows". Windows owns this setting, so read it fresh whenever the window gets focus. */
+function StartWithWindows() {
+  const [state, setState] = useState<StartupState | null>(null);
+  useEffect(() => {
+    const load = () => api.startup().then(setState);
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+  if (state === null || state === "unavailable") return null;
+
+  const notes: Partial<Record<StartupState, string>> = {
+    off_by_user:
+      "Turned off in Windows. To turn it back on, open Windows Settings > Apps > Startup and switch on Spenmanship.",
+    on_by_policy: "Set by your organisation.",
+    off_by_policy: "Turned off by your organisation.",
+  };
+  const locked = state in notes;
+  return (
+    <Toggle
+      label="Start with Windows"
+      description={notes[state] ?? "Opens quietly in the tray when you sign in, so your shortcut always works."}
+      checked={state === "on" || state === "on_by_policy"}
+      disabled={locked}
+      onChange={(on) => api.setStartup(on).then(setState)}
+    />
   );
 }
 
@@ -205,6 +235,7 @@ export function SettingsApp() {
           checked={settings.auto_stop}
           onChange={(auto_stop) => update({ auto_stop })}
         />
+        <StartWithWindows />
       </Section>
 
       <Section
