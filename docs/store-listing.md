@@ -53,7 +53,9 @@ First release.
 
 ### 0.1.1 (next update)
 
-Dictated text is now also kept out of clipboard manager apps, not just Windows clipboard history and sync.
+- Starts with Windows: Spenmanship now opens quietly in the tray when you sign in, so your shortcut works straight after a restart. Turn it off in Settings > Shortcut.
+- Sharper icons in the taskbar, Start and Alt+Tab.
+- Dictated text is now also kept out of clipboard manager apps, not just Windows clipboard history and sync.
 
 ## Features (up to 20, each up to 200 characters)
 
